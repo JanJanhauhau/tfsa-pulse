@@ -18,6 +18,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  createSupabaseClient,
   createSupabaseSyncDb,
   ensureAccount,
   loadSupabaseDbConfig,
@@ -185,23 +186,23 @@ function withEnv(
   }
 }
 
-test("loadSupabaseDbConfig reads the two env vars", () => {
+test("loadSupabaseDbConfig reads the URL and the service key", () => {
   withEnv(
     {
       NEXT_PUBLIC_SUPABASE_URL: "https://example.invalid",
-      NEXT_PUBLIC_SUPABASE_ANON_KEY: "FAKE-ANON-KEY",
+      SUPABASE_SERVICE_ROLE_KEY: "FAKE-SERVICE-KEY",
     },
     () => {
       const config = loadSupabaseDbConfig();
       assert.equal(config.url, "https://example.invalid");
-      assert.equal(config.anonKey, "FAKE-ANON-KEY");
+      assert.equal(config.serviceKey, "FAKE-SERVICE-KEY");
     },
   );
 });
 
 test("loadSupabaseDbConfig names the missing var", () => {
   withEnv(
-    { NEXT_PUBLIC_SUPABASE_URL: undefined, NEXT_PUBLIC_SUPABASE_ANON_KEY: "x" },
+    { NEXT_PUBLIC_SUPABASE_URL: undefined, SUPABASE_SERVICE_ROLE_KEY: "x" },
     () => {
       assert.throws(
         () => loadSupabaseDbConfig(),
@@ -210,12 +211,47 @@ test("loadSupabaseDbConfig names the missing var", () => {
     },
   );
   withEnv(
-    { NEXT_PUBLIC_SUPABASE_URL: "https://example.invalid", NEXT_PUBLIC_SUPABASE_ANON_KEY: undefined },
+    { NEXT_PUBLIC_SUPABASE_URL: "https://example.invalid", SUPABASE_SERVICE_ROLE_KEY: undefined },
     () => {
       assert.throws(
         () => loadSupabaseDbConfig(),
-        /Missing env var NEXT_PUBLIC_SUPABASE_ANON_KEY/,
+        /Missing env var SUPABASE_SERVICE_ROLE_KEY/,
       );
     },
   );
+});
+
+test("loadSupabaseDbConfig does not fall back to the anon key", () => {
+  // The anon key is for dashboard reads only; the sync must fail
+  // without the service key even when the anon key is present.
+  withEnv(
+    {
+      NEXT_PUBLIC_SUPABASE_URL: "https://example.invalid",
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: "FAKE-ANON-KEY",
+      SUPABASE_SERVICE_ROLE_KEY: undefined,
+    },
+    () => {
+      assert.throws(
+        () => loadSupabaseDbConfig(),
+        /Missing env var SUPABASE_SERVICE_ROLE_KEY/,
+      );
+    },
+  );
+});
+
+test("createSupabaseClient builds the sync client with the service key", () => {
+  // Construction makes no network call. The client exposes the key
+  // it was built with at runtime, but the fields are protected in
+  // the installed types, so the assertion reads them through a
+  // test-only structural cast. This pins the split: sync = service key.
+  const client = createSupabaseClient({
+    url: "https://example.invalid",
+    serviceKey: "FAKE-SERVICE-KEY",
+  });
+  const exposed = client as unknown as {
+    supabaseUrl: string;
+    supabaseKey: string;
+  };
+  assert.equal(exposed.supabaseUrl, "https://example.invalid");
+  assert.equal(exposed.supabaseKey, "FAKE-SERVICE-KEY");
 });

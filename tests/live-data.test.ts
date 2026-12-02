@@ -412,6 +412,21 @@ test("loadLivePortfolioFromEnv names the missing env var", async () => {
       );
     },
   );
+  // The live loader reads with the anon key — it fails naming that
+  // var (before any network call) when it is absent, and never reads
+  // the service key, which is sync-only.
+  await withEnvAsync(
+    {
+      NEXT_PUBLIC_SUPABASE_URL: "https://example.invalid",
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: undefined,
+    },
+    async () => {
+      await assert.rejects(
+        loadLivePortfolioFromEnv(),
+        /Missing env var NEXT_PUBLIC_SUPABASE_ANON_KEY/,
+      );
+    },
+  );
 });
 
 async function withEnvAsync(

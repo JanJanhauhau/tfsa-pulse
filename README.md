@@ -190,8 +190,17 @@ npm install
    - `SNAPRADE_CLIENT_ID` and `SNAPRADE_CONSUMER_KEY` — SnapTrade
      dashboard → API Key page → create a Personal API key. (This is a
      Personal key, not a Commercial one — see the note below.)
-   - `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` —
-     Supabase dashboard → Settings → API.
+   - `NEXT_PUBLIC_SUPABASE_URL` — Supabase dashboard → Settings →
+     API Keys.
+   - `SUPABASE_SERVICE_ROLE_KEY` — same place, the Secret key. The
+     sync WRITES with this key: it bypasses RLS, so it must never be
+     `NEXT_PUBLIC_` prefixed, never reach the browser, never be
+     committed, and never be pasted in chat.
+   - `NEXT_PUBLIC_SUPABASE_ANON_KEY` — same place, the publishable
+     key. The dashboard only READS with it (see "Live dashboard"
+     above); the tables have RLS enabled with a SELECT-only policy
+     for anon, so the anon key can never write even though it is
+     embedded in the app.
    - `DEMO_MODE=false`.
 2. **Link Wealthsimple** — in the SnapTrade Dashboard, connect
    Wealthsimple (read-only). With a Personal API key the key IS the
@@ -458,7 +467,7 @@ See `docs/PRD.md` for the original brief and success criteria.
 - **README polish** — this file, end to end: every figure re-checked
   against the code (portfolio $18,420.55; 1y TWR 9.4% vs XEQT 7.1%,
   +2.3 pts; 6-month TWR 6.54% vs XEQT 4.99%, +1.56 pts; dividends
-  $312.40; room $12,500 of $95,000, hand-entered; 126 tests), plus the
+  $312.40; room $12,500 of $95,000, hand-entered; 128 tests), plus the
   mermaid architecture diagram above and the "Still needs the user"
   list below. No demo-data values or library code changed.
 - **Screenshots / GIF — not captured.** No browser or screenshot tool
@@ -478,7 +487,7 @@ See `docs/PRD.md` for the original brief and success criteria.
   of what Derek reviews and a sign-off line, for the user to take to
   him. Nobody was contacted.
 - **Verification** — `npm run build` and `npm test` re-run after all
-  edits; both pass (126 tests: 17 SnapTrade + 46 performance + 26 AI + 13 auth + 10 Supabase DB + 14 live-data).
+  edits; both pass (128 tests: 17 SnapTrade + 46 performance + 26 AI + 13 auth + 12 Supabase DB + 14 live-data).
 
 ## How I used Claude Code
 
@@ -505,7 +514,7 @@ What was delegated to Claude Code across Days 1–7:
   note. No library code was changed on Day 7.
 
 What was reviewed and verified: every build and test run was run and
-checked (`npm run build`, `npm run typecheck`, `npm test` — 126 tests
+checked (`npm run build`, `npm run typecheck`, `npm test` — 128 tests
 passing), dev-server renders were checked page by page, and every
 number in the README was grepped back against `lib/demo-data.ts`,
 `lib/performance.ts`, `lib/ai.ts`, and `lib/ask.ts` on Day 7.

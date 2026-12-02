@@ -76,8 +76,9 @@ async function main(): Promise<void> {
   } catch (err) {
     console.error(
       `Sync cannot start: ${(err as Error).message}\n` +
-        "Put NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY " +
-        "in .env.local (Supabase dashboard → Settings → API).",
+        "Put NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY " +
+        "in .env.local (Supabase dashboard → Settings → API Keys — " +
+        "the service key is the Secret key).",
     );
     process.exit(1);
   }

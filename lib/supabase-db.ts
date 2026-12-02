@@ -17,9 +17,12 @@
 // null ids only occur on demo/hand-entered rows, which the sync never
 // produces.
 //
-// Security: env vars only, values never logged. No RLS is enabled on the
-// project's tables, so the anon key can write — that is this project's
-// current setup, not a recommendation for a multi-user app.
+// Security: env vars only, values never logged. The sync writes with
+// the service-role key (SUPABASE_SERVICE_ROLE_KEY), which bypasses
+// RLS — it must never be NEXT_PUBLIC_ prefixed and must never reach
+// the browser bundle. The dashboard reads with the publishable (anon)
+// key under a SELECT-only RLS policy (lib/live-data.ts), so the anon
+// key can never write even though it is embedded in the app.
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { requireEnv } from "./env.ts";
@@ -27,20 +30,21 @@ import type { SnapTradeAccount, SyncDb } from "./snaptrade.ts";
 
 export type SupabaseDbConfig = {
   url: string;
-  anonKey: string;
+  /** Service-role key — bypasses RLS. Local sync only, never NEXT_PUBLIC_. */
+  serviceKey: string;
 };
 
 export function loadSupabaseDbConfig(): SupabaseDbConfig {
   return {
     url: requireEnv("NEXT_PUBLIC_SUPABASE_URL"),
-    anonKey: requireEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY"),
+    serviceKey: requireEnv("SUPABASE_SERVICE_ROLE_KEY"),
   };
 }
 
 export function createSupabaseClient(
   config: SupabaseDbConfig,
 ): SupabaseClient {
-  return createClient(config.url, config.anonKey);
+  return createClient(config.url, config.serviceKey);
 }
 
 const HOLDINGS_CONFLICT = "account_id,snapshot_date,symbol";

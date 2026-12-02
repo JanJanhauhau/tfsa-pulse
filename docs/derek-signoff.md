@@ -13,8 +13,8 @@ been sent to anyone — this is a checklist for an in-person review.
       Ask (`/ask`) on demo data. Suggested script:
       `docs/loom-script.md` (~60 seconds). The amber DEMO DATA
       banner is visible on every page.
-- [ ] **Test suite passing** — `npm test`: 126 tests (26 AI + 13 auth
-      + 46 performance + 17 SnapTrade + 10 Supabase DB + 14 live-data),
+- [ ] **Test suite passing** — `npm test`: 128 tests (26 AI + 13 auth
+      + 46 performance + 17 SnapTrade + 12 Supabase DB + 14 live-data),
       plus `npm run build` and `npm run typecheck` green. Every
       performance formula is unit tested against hand-checked numbers.
 - [ ] **Security posture**
@@ -22,6 +22,11 @@ been sent to anyone — this is a checklist for an in-person review.
         all keys come from env vars (`.env.local`, never committed).
   - [ ] Demo data only — the public demo shows fake numbers; no real
         balances, accounts, or credentials.
+  - [ ] RLS on: tables have row-level security with a SELECT-only
+        policy for the anon key, so the publishable key can never
+        write; the local sync writes with the service-role key
+        (`SUPABASE_SERVICE_ROLE_KEY`, never `NEXT_PUBLIC_`, never
+        deployed), which bypasses RLS.
   - [ ] Read-only sync by design: SnapTrade connection is read-only,
         no trading; auth is implemented from the SnapTrade docs
         (HMAC-SHA256 request signature), and `npm run sync` only runs
