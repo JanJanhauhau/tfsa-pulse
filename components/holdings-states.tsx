@@ -1,13 +1,17 @@
 import Link from "next/link";
 
-/** Empty state — rendered when the holdings list is empty. */
-export function HoldingsEmpty() {
+/**
+ * Empty state — rendered when the holdings list is empty.
+ * `note` overrides the default explainer (live mode uses it to say
+ * no holdings have been synced yet, instead of mentioning demo data).
+ */
+export function HoldingsEmpty({ note }: { note?: string }) {
   return (
     <div className="rounded-xl border border-dashed border-zinc-300 bg-white p-6 text-center dark:border-zinc-700 dark:bg-zinc-900">
       <p className="text-lg font-semibold">No holdings yet</p>
       <p className="mt-1 text-sm text-zinc-500">
-        This TFSA has no holdings to show. Once a sync runs (or demo data is
-        loaded), your holdings will appear here.
+        {note ??
+          "This TFSA has no holdings to show. Once a sync runs (or demo data is loaded), your holdings will appear here."}
       </p>
       <Link
         href="/holdings"

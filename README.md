@@ -144,8 +144,36 @@ npm run dev                  # http://localhost:3000
 ```
 
 With `DEMO_MODE=true` (the default) the app runs entirely on fake data —
-no keys or brokerage account needed. Real mode runs locally only, or behind
-Supabase login.
+no keys or brokerage account needed. That is also the mode the public
+Vercel deploy runs in: the public site never shows real money.
+
+### Live dashboard (local only)
+
+After a sync has run (`npm run sync`, see "Live sync" below), the same
+app can show the real synced portfolio — on your own laptop only:
+
+```sh
+# in .env.local:
+#   DEMO_MODE=false
+#   NEXT_PUBLIC_SUPABASE_URL=...       (Supabase dashboard → Settings → API)
+#   NEXT_PUBLIC_SUPABASE_ANON_KEY=...  (same place; the publishable key)
+npm run dev                  # http://localhost:3000
+```
+
+Live mode shows the latest synced snapshot (holdings + total value +
+weights, dividends year-to-date) and the hand-entered contribution
+room ($6,450 left of $14,000 total, verified 2 Dec 2026). The account
+is picked by rule, never hardcoded: demo accounts are excluded, and
+among the rest the account with holdings on the latest snapshot date
+wins — so the demo account and the empty second TFSA never appear.
+
+Not in live mode yet, by design: the return / benchmark comparison
+needs a second snapshot (there is only one so far), so the return card
+says so instead of inventing a number; and the AI insight needs an
+`ANTHROPIC_API_KEY` — without one the page shows a note instead of
+the canned demo insight, which cites demo numbers. Live mode only
+activates when `DEMO_MODE=false` AND both Supabase vars are present;
+anything else renders the demo, which is the safe default.
 
 ## Live sync (run locally)
 
@@ -196,6 +224,10 @@ npm install
 > The first real sync hit the 410 on GET `/accounts`; the 410 (not a
 > 401) also showed the `Signature` header is accepted for the Personal
 > key.
+>
+> Once the sync has written rows, the dashboard can show them locally —
+> see "Live dashboard (local only)" above. The public deploy stays in
+> demo mode.
 
 ## Decisions and trade-offs
 
@@ -426,7 +458,7 @@ See `docs/PRD.md` for the original brief and success criteria.
 - **README polish** — this file, end to end: every figure re-checked
   against the code (portfolio $18,420.55; 1y TWR 9.4% vs XEQT 7.1%,
   +2.3 pts; 6-month TWR 6.54% vs XEQT 4.99%, +1.56 pts; dividends
-  $312.40; room $12,500 of $95,000, hand-entered; 82 tests), plus the
+  $312.40; room $12,500 of $95,000, hand-entered; 126 tests), plus the
   mermaid architecture diagram above and the "Still needs the user"
   list below. No demo-data values or library code changed.
 - **Screenshots / GIF — not captured.** No browser or screenshot tool
@@ -446,7 +478,7 @@ See `docs/PRD.md` for the original brief and success criteria.
   of what Derek reviews and a sign-off line, for the user to take to
   him. Nobody was contacted.
 - **Verification** — `npm run build` and `npm test` re-run after all
-  edits; both pass (82 tests: 26 AI + 13 auth + 43 performance).
+  edits; both pass (126 tests: 17 SnapTrade + 46 performance + 26 AI + 13 auth + 10 Supabase DB + 14 live-data).
 
 ## How I used Claude Code
 
@@ -473,7 +505,7 @@ What was delegated to Claude Code across Days 1–7:
   note. No library code was changed on Day 7.
 
 What was reviewed and verified: every build and test run was run and
-checked (`npm run build`, `npm run typecheck`, `npm test` — 82 tests
+checked (`npm run build`, `npm run typecheck`, `npm test` — 126 tests
 passing), dev-server renders were checked page by page, and every
 number in the README was grepped back against `lib/demo-data.ts`,
 `lib/performance.ts`, `lib/ai.ts`, and `lib/ask.ts` on Day 7.
