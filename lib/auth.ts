@@ -1,11 +1,9 @@
-// Supabase Auth scaffolding — NOT live yet.
+// Supabase Auth scaffolding.
 //
-// There is no Supabase project yet and @supabase/supabase-js is NOT
-// installed, deliberately: installing the client is a user step for
-// when the Supabase project exists (see README "Day 6"). This file
-// compiles and its tests pass without the package because the client
-// is created through a lazy dynamic import behind the minimal
-// SupabaseAuthClient interface below:
+// @supabase/supabase-js is installed (done when the Supabase project
+// was created). The client is still created through a lazy dynamic
+// import behind the minimal SupabaseAuthClient interface below, so
+// this file also typechecks without the package:
 //
 // - The import specifier is held in a variable, so TypeScript does
 //   not try to resolve the package at compile time.
@@ -24,9 +22,8 @@
 // in messages. Passwords are only ever passed to the real Supabase
 // client once it exists; the disabled stubs never touch them.
 //
-// When the Supabase project exists, the user step is:
-//   npm install @supabase/supabase-js
-// ...and nothing in this file needs to change.
+// Network failures from the real client are caught the same way:
+// sign-in / sign-out return a failed result, never a throw.
 
 export const AUTH_DISABLED_MESSAGE =
   "Auth is not configured — set NEXT_PUBLIC_SUPABASE_URL and " +
@@ -148,18 +145,23 @@ export async function signInWithEmail(
   if (!client) {
     return { ok: false, disabled: false, error: AUTH_CLIENT_MISSING_MESSAGE };
   }
-  const { data, error } = await client.auth.signInWithPassword({
-    email,
-    password,
-  });
-  if (error || !data.session) {
-    return {
-      ok: false,
-      disabled: false,
-      error: error?.message ?? "Sign-in failed.",
-    };
+  try {
+    const { data, error } = await client.auth.signInWithPassword({
+      email,
+      password,
+    });
+    if (error || !data.session) {
+      return {
+        ok: false,
+        disabled: false,
+        error: error?.message ?? "Sign-in failed.",
+      };
+    }
+    return { ok: true, data: data.session };
+  } catch (err) {
+    // Network failure (or any client throw): a failed result, never a throw.
+    return { ok: false, disabled: false, error: (err as Error).message };
   }
-  return { ok: true, data: data.session };
 }
 
 /** Sign out. Returns the disabled result when auth is off. */
@@ -171,11 +173,16 @@ export async function signOut(): Promise<AuthResult<null>> {
   if (!client) {
     return { ok: false, disabled: false, error: AUTH_CLIENT_MISSING_MESSAGE };
   }
-  const { error } = await client.auth.signOut();
-  if (error) {
-    return { ok: false, disabled: false, error: error.message };
+  try {
+    const { error } = await client.auth.signOut();
+    if (error) {
+      return { ok: false, disabled: false, error: error.message };
+    }
+    return { ok: true, data: null };
+  } catch (err) {
+    // Network failure (or any client throw): a failed result, never a throw.
+    return { ok: false, disabled: false, error: (err as Error).message };
   }
-  return { ok: true, data: null };
 }
 
 /**

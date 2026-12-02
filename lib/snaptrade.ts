@@ -23,8 +23,11 @@
 //     and send the other.
 //
 // Upserts need a database client. The sync takes a minimal `SyncDb`
-// interface so the real Supabase client plugs in later without changing
-// this file's logic.
+// interface; the Supabase implementation lives in lib/supabase-db.ts
+// (createSupabaseSyncDb), and scripts/sync-snaptrade.ts resolves each
+// SnapTrade account to its Postgres accounts row first (ensureAccount),
+// because holdings/transactions reference accounts(id), not the
+// SnapTrade id.
 //
 // Security (see CLAUDE.md): credentials come from env vars only, are never
 // logged, and never appear in code, tests or fixtures. Your Wealthsimple

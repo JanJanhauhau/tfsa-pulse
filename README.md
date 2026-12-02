@@ -147,6 +147,47 @@ With `DEMO_MODE=true` (the default) the app runs entirely on fake data —
 no keys or brokerage account needed. Real mode runs locally only, or behind
 Supabase login.
 
+## Live sync (run locally)
+
+The public demo runs on fake data. The real sync pulls your actual
+Wealthsimple TFSA through SnapTrade, read-only, and writes it to your
+Supabase project — all from your own laptop; no keys ever leave it.
+
+```sh
+cp .env.example .env.local   # if you have not already
+npm install
+```
+
+1. **Keys in `.env.local`** — never commit this file:
+   - `SNAPRADE_CLIENT_ID` and `SNAPRADE_CONSUMER_KEY` — SnapTrade
+     dashboard → API Key page → create a test API key.
+   - `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` —
+     Supabase dashboard → Settings → API.
+   - `DEMO_MODE=false`.
+2. **Register a SnapTrade user** (one time):
+   ```sh
+   npm run register
+   ```
+   It prints a `userId`, a `userSecret` (shown once — save it now),
+   and a Connection Portal URL. Add the two printed lines to
+   `.env.local`:
+   ```sh
+   SNAPRADE_USER_ID=<printed userId>
+   SNAPRADE_USER_SECRET=<printed userSecret>
+   ```
+3. **Link Wealthsimple** — open the printed portal URL in your browser
+   (it expires in 5 minutes) and link Wealthsimple (read-only).
+   A Wealthsimple link made in SnapTrade's personal dashboard does
+   NOT carry over to this API user — the portal URL from the register
+   step is the link that counts.
+4. **Sync**:
+   ```sh
+   npm run sync
+   ```
+   Optional flags: `--snapshot-date YYYY-MM-DD` (default today) and
+   `--usd-cad <rate>` (default 1.426). It upserts the accounts row,
+   then the holdings and transactions for that snapshot date.
+
 ## Decisions and trade-offs
 
 - **SnapTrade over unofficial Wealthsimple libraries** (e.g. `ws-api`):
@@ -354,15 +395,13 @@ See `docs/PRD.md` for the original brief and success criteria.
   `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` is
   missing — functions return a clear "auth not configured" result
   instead of throwing or calling out, and env values are never
-  logged. `@supabase/supabase-js` is deliberately NOT installed (no
-  Supabase project exists yet); the client is created through a lazy
-  dynamic import behind a minimal local interface, so the file
-  compiles and tests pass without the package. When the Supabase
-  project exists, the user step is just
-  `npm install @supabase/supabase-js` — nothing in `lib/auth.ts`
-  needs to change. Tests in `tests/auth.test.ts` cover the disabled
-  behaviour in demo mode, with missing env vars, and the
-  env-set-but-package-missing path.
+  logged. `@supabase/supabase-js` is installed now (done when the
+  Supabase project was created); the client is still created through
+  a lazy dynamic import, so nothing in `lib/auth.ts` needed to
+  change. Sign-in / sign-out return a failed result, never a throw,
+  when Supabase is unreachable. Tests in `tests/auth.test.ts` cover
+  the disabled behaviour in demo mode, with missing env vars, and
+  the unreachable-Supabase path.
 - **Lighthouse — not run.** No Chrome/Chromium binary exists in this
   environment (checked: no `chromium` / `google-chrome` / `firefox`
   binary, and `npx lighthouse` is not installed — downloading it

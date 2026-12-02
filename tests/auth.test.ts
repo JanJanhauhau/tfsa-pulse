@@ -5,11 +5,11 @@
 //
 // All tests run with auth DISABLED: the env is forced to demo mode
 // with no Supabase vars before import, so no network call is ever
-// made and no @supabase/supabase-js package is needed (it is not
-// installed). A later section mutates the env after import to check
-// the live isAuthDisabled() check and the "client not installed"
-// path — the import-time `authDisabled` snapshot is NOT expected to
-// follow those mutations (documented in lib/auth.ts).
+// made. A later section mutates the env after import to check the
+// live isAuthDisabled() check and the unreachable-Supabase behaviour
+// (the package is installed now, so the client is created and the
+// fake URL fails) — the import-time `authDisabled` snapshot is NOT
+// expected to follow those mutations (documented in lib/auth.ts).
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -20,7 +20,6 @@ delete process.env.NEXT_PUBLIC_SUPABASE_URL;
 delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
 import {
-  AUTH_CLIENT_MISSING_MESSAGE,
   AUTH_DISABLED_MESSAGE,
   authDisabled,
   getSession,
@@ -105,29 +104,35 @@ test("signInWithEmail: disabled result with missing env vars outside demo mode",
 });
 
 // ---------------------------------------------------------------------------
-// 3. Env vars present but package not installed: no throw, clear message
+// 3. Env vars present and package installed: no throw when Supabase is
+//    unreachable (fake URL) — the client call fails, the functions
+//    return a failed result instead.
 // ---------------------------------------------------------------------------
 
 test("isAuthDisabled: false when env vars are set and DEMO_MODE is off", () => {
   delete process.env.DEMO_MODE;
-  process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
+  // 127.0.0.1:1 refuses connections immediately — the client call
+  // fails fast with no DNS lookup and no retry, so the test never
+  // waits on a real network timeout.
+  process.env.NEXT_PUBLIC_SUPABASE_URL = "http://127.0.0.1:1";
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "fake-anon-key-for-test-only";
   assert.strictEqual(isAuthDisabled(), false);
 });
 
-test("getSession: null when the client package is not installed", async () => {
-  // Env is set from the previous test, DEMO_MODE is off — but
-  // @supabase/supabase-js is not installed, so the lazy import fails
-  // and getSession() must still return null, not throw.
+test("getSession: null when Supabase is unreachable", async () => {
+  // Env is set from the previous test, DEMO_MODE is off — the package
+  // is installed now, so the client is created, but the URL refuses
+  // connections, so getSession() must still return null, not throw.
   assert.strictEqual(await getSession(), null);
 });
 
-test("signInWithEmail: client-missing message when env is set but package is absent", async () => {
+test("signInWithEmail: failed result (not a throw) when Supabase is unreachable", async () => {
   const result = await signInWithEmail("demo@example.com", "not-a-real-password");
   assert.strictEqual(result.ok, false);
-  if (result.ok) assert.fail("expected the client-missing result");
+  if (result.ok) assert.fail("expected the failed result");
   assert.strictEqual(result.disabled, false);
-  assert.strictEqual(result.error, AUTH_CLIENT_MISSING_MESSAGE);
+  assert.equal(typeof result.error, "string");
+  assert.ok(result.error.length > 0);
   delete process.env.NEXT_PUBLIC_SUPABASE_URL;
   delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   process.env.DEMO_MODE = "true";

@@ -5,11 +5,12 @@
 //   npm run sync
 //   npm run sync -- --snapshot-date 2026-12-02 --usd-cad 1.426
 //
-// Auth is wired (lib/snaptrade.ts, from the SnapTrade docs): with
+// Before the first sync, run `npm run register` (registers one SnapTrade
+// user, prints the Connection Portal URL) and link Wealthsimple in that
+// portal. Auth is wired (lib/snaptrade.ts, from the SnapTrade docs): with
 // DEMO_MODE=false and the env vars set, this makes REAL network calls to
-// api.snaptrade.com and writes to the database (currently a stub — the
-// Supabase client plugs in on Day 6). With no keys it fails fast naming
-// the missing variable.
+// api.snaptrade.com and writes to Supabase (lib/supabase-db.ts). With no
+// keys it fails fast naming the missing variable.
 //
 // Guards:
 //   - Refuses to run in demo mode (DEMO_MODE=true): the demo runs on the
@@ -22,8 +23,13 @@ import {
   loadSnapTradeConfig,
   SnapTradeClient,
   syncAccount,
-  type SyncDb,
 } from "../lib/snaptrade.ts";
+import {
+  createSupabaseClient,
+  createSupabaseSyncDb,
+  ensureAccount,
+  loadSupabaseDbConfig,
+} from "../lib/supabase-db.ts";
 
 loadEnvFile();
 
@@ -62,26 +68,35 @@ async function main(): Promise<void> {
   }
 
   const client = new SnapTradeClient(config);
-  const db: SyncDb = {
-    // Stub until the Supabase client plugs in (Day 6 / project exists).
-    upsert: async (table: string, rows: unknown[]) => {
-      console.error(`[stub db] would upsert ${rows.length} rows into ${table}`);
-    },
-  };
+  let supabase;
+  try {
+    supabase = createSupabaseClient(loadSupabaseDbConfig());
+  } catch (err) {
+    console.error(
+      `Sync cannot start: ${(err as Error).message}\n` +
+        "Put NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY " +
+        "in .env.local (Supabase dashboard → Settings → API).",
+    );
+    process.exit(1);
+  }
+  const db = createSupabaseSyncDb(supabase);
 
   console.error("Sync plan (real mode — network calls to api.snaptrade.com):");
   console.error(`  1. List SnapTrade accounts for the linked user`);
-  console.error(`  2. Pull positions + transactions for each TFSA account`);
-  console.error(`  3. Map to holdings_snapshots / transactions rows`);
-  console.error(`  4. Upsert into Postgres (snapshot date ${snapshotDate})`);
+  console.error(`  2. Upsert each account into Postgres (accounts table)`);
+  console.error(`  3. Pull positions + transactions for each TFSA account`);
+  console.error(`  4. Map to holdings_snapshots / transactions rows`);
+  console.error(`  5. Upsert into Postgres (snapshot date ${snapshotDate})`);
   console.error("");
 
   const accounts = await client.listAccounts();
   for (const account of accounts) {
+    // Holdings/transactions reference accounts(id), not the SnapTrade id.
+    const accountUuid = await ensureAccount(supabase, account);
     const result = await syncAccount(
       client,
       db,
-      account.id,
+      accountUuid,
       snapshotDate,
       usdToCad,
     );
