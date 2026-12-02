@@ -1,11 +1,29 @@
 // SnapTrade sync — read-only brokerage sync (Wealthsimple TFSA).
 //
-// Auth is implemented from the official SnapTrade docs
-// (https://docs.snaptrade.com/docs/request-signatures and
-// https://docs.snaptrade.com/docs/commercial-api-key):
+// PERSONAL mode: the user connects his own Wealthsimple TFSA in the
+// SnapTrade Dashboard and calls the API with his own Personal client ID
+// + consumer key. The key IS the user — there is no separate SnapTrade
+// user, no userId/userSecret pair, and no registerUser call.
 //
-//   - Every request carries `clientId` and a Unix `timestamp` (seconds) in
-//     the query string, plus a `Signature` header.
+//   - https://github.com/passiv/snaptrade-sdks/blob/HEAD/docs/personal-vs-commercial.md:
+//     "Do not call registerSnapTradeUser for Personal API key
+//     authentication"; "Personal client ID and consumer key... your app
+//     should not create a separate SnapTrade user for them."
+//   - https://github.com/passiv/snaptrade-sdks/blob/HEAD/docs/authentication-methods.md:
+//     "Your Personal API key identifies your SnapTrade account directly.
+//     Account data is fetched without userId or userSecret."
+//
+// Why this file is personal mode: the first version used the commercial
+// flow (registerUser + user pair). With a Personal API key that call
+// fails: POST /snapTrade/registerUser returns 400 — /snapTrade/registerUser
+// declares authModes ["commercialApiKey"] only. Do NOT re-add
+// registerUser or a user pair; a Personal key cannot have one.
+//
+// Auth (from the official SnapTrade docs,
+// https://docs.snaptrade.com/docs/request-signatures):
+//
+//   - Every request carries `clientId` and a Unix `timestamp` (seconds)
+//     in the query string, plus a `Signature` header.
 //   - The signature is HMAC-SHA256 over a canonical JSON payload with
 //     exactly three fields — `content` (the JSON body, or null when there
 //     is no body), `path` (the request path exactly as sent, without the
@@ -13,14 +31,17 @@
 //     without the leading `?`) — keys sorted alphabetically at every
 //     level, no whitespace, UTF-8; the digest is Base64-encoded and the
 //     HMAC key is the `consumerKey`.
-//   - User-scoped calls also pass `userId` and `userSecret` as query
-//     parameters (docs example: POST /symbols?...&userId=...&userSecret=...).
 //   - Paths are the canonical root paths for a new direct integration
-//     (`/snapTrade/registerUser`, `/accounts`, ...). `/api/v1` is the
-//     legacy prefix the docs keep for existing integrations — if the API
-//     ever rejects a root path, prefix the paths in this file with
-//     `/api/v1` (and sign the prefixed path); never sign one path form
-//     and send the other.
+//     (`/accounts`, ...). `/api/v1` is the legacy prefix the docs keep
+//     for existing integrations — if the API ever rejects a root path,
+//     prefix the paths in this file with `/api/v1` (and sign the
+//     prefixed path); never sign one path form and send the other.
+//
+// Open question (first real call settles it): a third-party README
+// claims personal mode uses `PersonalSignature` / `PartnerSignature`
+// headers instead of `Signature`. The official request-signatures page
+// says the `Signature` header applies to BOTH Commercial and Personal
+// API key auth, so this file keeps `Signature`.
 //
 // Upserts need a database client. The sync takes a minimal `SyncDb`
 // interface; the Supabase implementation lives in lib/supabase-db.ts
@@ -32,7 +53,8 @@
 // Security (see CLAUDE.md): credentials come from env vars only, are never
 // logged, and never appear in code, tests or fixtures. Your Wealthsimple
 // password never touches this code — you sign in once on SnapTrade's own
-// connection screen, and SnapTrade hands back a userId/userSecret pair.
+// connection screen, and the Personal key reads the accounts linked
+// there.
 
 import { createHmac } from "node:crypto";
 import { requireEnv, optionalEnv } from "./env.ts";
@@ -49,10 +71,6 @@ import type {
 export type SnapTradeConfig = {
   clientId: string;
   consumerKey: string;
-  /** Null until a SnapTrade user is registered (see registerUser). */
-  userId: string | null;
-  /** Null until a SnapTrade user is registered; generated once. */
-  userSecret: string | null;
   apiUrl: string;
 };
 
@@ -60,8 +78,6 @@ export function loadSnapTradeConfig(): SnapTradeConfig {
   return {
     clientId: requireEnv("SNAPRADE_CLIENT_ID"),
     consumerKey: requireEnv("SNAPRADE_CONSUMER_KEY"),
-    userId: optionalEnv("SNAPRADE_USER_ID", "") || null,
-    userSecret: optionalEnv("SNAPRADE_USER_SECRET", "") || null,
     apiUrl: optionalEnv("SNAPRADE_API_URL", "https://api.snaptrade.com"),
   };
 }
@@ -144,12 +160,6 @@ export type SnapTradeTransaction = {
   description?: string;
 };
 
-/** What POST /snapTrade/registerUser returns; userSecret is generated once. */
-export type SnapTradeUserCredentials = {
-  userId: string;
-  userSecret: string;
-};
-
 /** What POST /snapTrade/login returns: the Connection Portal URL. */
 export type SnapTradeLoginResponse = {
   redirectURI: string;
@@ -176,7 +186,7 @@ export type SnapTradeLoginOptions = {
 };
 
 // ---------------------------------------------------------------------------
-// Client.
+// Client — Personal mode: no user pair anywhere.
 // ---------------------------------------------------------------------------
 
 export type SnapTradeClientOptions = {
@@ -193,41 +203,19 @@ export class SnapTradeClient {
     this.now = options.now ?? (() => Math.floor(Date.now() / 1000));
   }
 
-  /** The user pair is required for every user-scoped call. */
-  private requireUser(): SnapTradeUserCredentials {
-    const { userId, userSecret } = this.config;
-    if (!userId) {
-      throw new Error(
-        "Missing env var SNAPRADE_USER_ID — register a SnapTrade user " +
-          "first (registerUser) and put the returned userId in .env.local.",
-      );
-    }
-    if (!userSecret) {
-      throw new Error(
-        "Missing env var SNAPRADE_USER_SECRET — it is generated once by " +
-          "registerUser; put the returned userSecret in .env.local.",
-      );
-    }
-    return { userId, userSecret };
-  }
-
   /**
-   * Build the query string for a request: clientId + Unix timestamp,
-   * plus userId/userSecret for user-scoped calls. The returned string is
+   * Build the query string for a request: clientId + Unix timestamp
+   * only. Personal mode has no userId/userSecret — the Personal key
+   * identifies the SnapTrade account directly. The returned string is
    * used verbatim in the URL and in the signature — never re-sorted or
    * re-encoded afterwards (docs: "Do not sort, decode, re-encode, or
    * otherwise modify query parameters before signing.").
    */
-  private buildQuery(userScoped: boolean): string {
+  private buildQuery(): string {
     const params = new URLSearchParams({
       clientId: this.config.clientId,
       timestamp: String(this.now()),
     });
-    if (userScoped) {
-      const user = this.requireUser();
-      params.set("userId", user.userId);
-      params.set("userSecret", user.userSecret);
-    }
     return params.toString();
   }
 
@@ -250,9 +238,9 @@ export class SnapTradeClient {
   private async request<T>(
     method: string,
     path: string,
-    options: { body?: unknown; userScoped?: boolean } = {},
+    options: { body?: unknown } = {},
   ): Promise<T> {
-    const query = this.buildQuery(options.userScoped ?? false);
+    const query = this.buildQuery();
     const hasBody = options.body !== undefined;
     const payload = hasBody ? JSON.stringify(options.body) : "";
     const headers = this.buildAuthHeaders(
@@ -272,24 +260,14 @@ export class SnapTradeClient {
   }
 
   /**
-   * POST /snapTrade/registerUser — register one SnapTrade user under this
-   * client id. `userId` is chosen by the app: any string, unique and
-   * immutable for the user (docs recommend NOT using an email address).
-   * The returned userSecret is generated once — store both values in
-   * .env.local (SNAPRADE_USER_ID / SNAPRADE_USER_SECRET) right away.
-   */
-  async registerUser(userId: string): Promise<SnapTradeUserCredentials> {
-    return this.request<SnapTradeUserCredentials>("POST", "/snapTrade/registerUser", {
-      body: { userId },
-    });
-  }
-
-  /**
    * POST /snapTrade/login — generate the Connection Portal redirect URI
-   * for the registered user. userId/userSecret go in the query string
-   * (current SDKs); the optional portal options go in the body. The
-   * returned URL expires after 5 minutes — open it in a browser right
-   * away and connect the brokerage there.
+   * for the Personal key owner. The portal opens for the key owner's
+   * own brokerage connections (the Wealthsimple link made in the
+   * SnapTrade Dashboard already belongs to this key, so the portal is
+   * only needed if the account is not connected yet). The optional
+   * portal options go in the body. The returned URL expires after
+   * 5 minutes — open it in a browser right away and connect the
+   * brokerage there.
    */
   async getLoginRedirectUri(
     options: SnapTradeLoginOptions = {},
@@ -297,15 +275,12 @@ export class SnapTradeClient {
     const hasOptions = Object.keys(options).length > 0;
     return this.request<SnapTradeLoginResponse>("POST", "/snapTrade/login", {
       body: hasOptions ? options : undefined,
-      userScoped: true,
     });
   }
 
-  /** GET /accounts — all brokerage accounts linked to this user. */
+  /** GET /accounts — all brokerage accounts linked to this Personal key. */
   async listAccounts(): Promise<SnapTradeAccount[]> {
-    return this.request<SnapTradeAccount[]>("GET", "/accounts", {
-      userScoped: true,
-    });
+    return this.request<SnapTradeAccount[]>("GET", "/accounts");
   }
 
   /** GET /accounts/{id}/positions — current holdings. */
@@ -313,7 +288,6 @@ export class SnapTradeClient {
     return this.request<SnapTradePosition[]>(
       "GET",
       `/accounts/${encodeURIComponent(accountId)}/positions`,
-      { userScoped: true },
     );
   }
 
@@ -324,7 +298,6 @@ export class SnapTradeClient {
     return this.request<SnapTradeTransaction[]>(
       "GET",
       `/accounts/${encodeURIComponent(accountId)}/transactions`,
-      { userScoped: true },
     );
   }
 }

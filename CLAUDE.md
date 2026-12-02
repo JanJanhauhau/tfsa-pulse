@@ -30,9 +30,9 @@
   connection screen.
 - `.env*` is gitignored before the first commit; commit only `.env.example`
   with empty values.
-- Store every key in `.env.local` (SnapTrade client ID, consumer key,
-  user ID/secret, market data key, Claude API key). Production keys live in
-  Vercel Environment Variables only.
+- Store every key in `.env.local` (SnapTrade Personal client ID and
+  consumer key, market data key, Claude API key). Production keys live
+  in Vercel Environment Variables only.
 - Turn on GitHub Secret Scanning and Push Protection in repo settings.
 - Add a gitleaks pre-commit hook so a key is blocked before it leaves your
   laptop.

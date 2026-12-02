@@ -1,4 +1,7 @@
-// Tests for the SnapTrade auth implementation (lib/snaptrade.ts).
+// Tests for the SnapTrade auth implementation (lib/snaptrade.ts),
+// PERSONAL mode: the Personal API key IS the user. There is no
+// registerUser call and no userId/userSecret pair — every request
+// carries only clientId + timestamp in the query string.
 //
 // Run with: npm test
 // Node's built-in node:test + node:assert — no new dependencies.
@@ -15,8 +18,11 @@
 //     literal canonical string (the oracle does not reuse the code under
 //     test, so a wiring mistake in the payload shows up here).
 //   - The client sends the right method, path, query (clientId +
-//     timestamp + userId/userSecret for user-scoped calls) and body, and
-//     a Signature header that recomputes from the captured request.
+//     timestamp ONLY — no userId/userSecret anywhere) and body, and a
+//     Signature header that recomputes from the captured request.
+//   - No userId/userSecret appears in any query string or body for any
+//     personal-mode call (login, listAccounts, getPositions,
+//     getTransactions).
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -32,8 +38,6 @@ import {
 
 const CLIENT_ID = "TEST_CLIENT";
 const CONSUMER_KEY = "TEST_CONSUMER_KEY";
-const USER_ID = "test-user-1";
-const USER_SECRET = "TEST_SECRET";
 const TIMESTAMP = 1715123456; // the docs' example timestamp (seconds)
 
 function config(
@@ -42,8 +46,6 @@ function config(
   return {
     clientId: CLIENT_ID,
     consumerKey: CONSUMER_KEY,
-    userId: USER_ID,
-    userSecret: USER_SECRET,
     apiUrl: "https://api.snaptrade.com",
     ...overrides,
   };
@@ -93,6 +95,24 @@ function mockFetch(responseBody: unknown, status = 200): {
 function signatureOf(call: CapturedRequest): string {
   const headers = call.init.headers as Record<string, string>;
   return headers.Signature;
+}
+
+/** The query string every personal-mode request must carry, exactly. */
+const PERSONAL_QUERY = `clientId=${CLIENT_ID}&timestamp=${TIMESTAMP}`;
+
+/** Assert a captured request carries no user pair anywhere. */
+function assertNoUserPair(call: CapturedRequest): void {
+  const url = new URL(call.url);
+  assert.equal(url.search.slice(1), PERSONAL_QUERY);
+  assert.equal(url.searchParams.has("userId"), false);
+  assert.equal(url.searchParams.has("userSecret"), false);
+  const body = call.init.body === undefined ? "" : String(call.init.body);
+  assert.equal(body.includes("userId"), false, "body must not mention userId");
+  assert.equal(
+    body.includes("userSecret"),
+    false,
+    "body must not mention userSecret",
+  );
 }
 
 // --- canonicalJson ----------------------------------------------------------
@@ -148,34 +168,34 @@ test("computeSignature matches the independent oracle on the docs example", () =
 });
 
 test("computeSignature is deterministic and sensitive to every input", () => {
-  const base = computeSignature(CONSUMER_KEY, { userId: USER_ID }, "/snapTrade/registerUser", "clientId=TEST_CLIENT&timestamp=1715123456");
+  const base = computeSignature(CONSUMER_KEY, { broker: "WEALTHSIMPLE" }, "/snapTrade/login", "clientId=TEST_CLIENT&timestamp=1715123456");
   assert.equal(
-    computeSignature(CONSUMER_KEY, { userId: USER_ID }, "/snapTrade/registerUser", "clientId=TEST_CLIENT&timestamp=1715123456"),
+    computeSignature(CONSUMER_KEY, { broker: "WEALTHSIMPLE" }, "/snapTrade/login", "clientId=TEST_CLIENT&timestamp=1715123456"),
     base,
     "same inputs must give the same signature",
   );
   assert.notEqual(
-    computeSignature("OTHER_KEY", { userId: USER_ID }, "/snapTrade/registerUser", "clientId=TEST_CLIENT&timestamp=1715123456"),
+    computeSignature("OTHER_KEY", { broker: "WEALTHSIMPLE" }, "/snapTrade/login", "clientId=TEST_CLIENT&timestamp=1715123456"),
     base,
     "different consumer key must change the signature",
   );
   assert.notEqual(
-    computeSignature(CONSUMER_KEY, { userId: "someone-else" }, "/snapTrade/registerUser", "clientId=TEST_CLIENT&timestamp=1715123456"),
+    computeSignature(CONSUMER_KEY, { broker: "OTHER" }, "/snapTrade/login", "clientId=TEST_CLIENT&timestamp=1715123456"),
     base,
     "different body must change the signature",
   );
   assert.notEqual(
-    computeSignature(CONSUMER_KEY, { userId: USER_ID }, "/snapTrade/login", "clientId=TEST_CLIENT&timestamp=1715123456"),
+    computeSignature(CONSUMER_KEY, { broker: "WEALTHSIMPLE" }, "/accounts", "clientId=TEST_CLIENT&timestamp=1715123456"),
     base,
     "different path must change the signature",
   );
   assert.notEqual(
-    computeSignature(CONSUMER_KEY, { userId: USER_ID }, "/snapTrade/registerUser", "clientId=TEST_CLIENT&timestamp=1715123457"),
+    computeSignature(CONSUMER_KEY, { broker: "WEALTHSIMPLE" }, "/snapTrade/login", "clientId=TEST_CLIENT&timestamp=1715123457"),
     base,
     "different timestamp must change the signature",
   );
   assert.notEqual(
-    computeSignature(CONSUMER_KEY, null, "/snapTrade/registerUser", "clientId=TEST_CLIENT&timestamp=1715123456"),
+    computeSignature(CONSUMER_KEY, null, "/snapTrade/login", "clientId=TEST_CLIENT&timestamp=1715123456"),
     base,
     "null content must differ from a body",
   );
@@ -183,36 +203,7 @@ test("computeSignature is deterministic and sensitive to every input", () => {
 
 // --- Client request construction (fetch stubbed, never the real API) --------
 
-test("registerUser POSTs to /snapTrade/registerUser with a verifiable signature", async () => {
-  const mock = mockFetch({ userId: USER_ID, userSecret: USER_SECRET });
-  try {
-    const result = await client({ userId: null, userSecret: null }).registerUser(USER_ID);
-    assert.deepEqual(result, { userId: USER_ID, userSecret: USER_SECRET });
-
-    assert.equal(mock.calls.length, 1);
-    const call = mock.calls[0];
-    assert.equal(call.init.method, "POST");
-    const url = new URL(call.url);
-    assert.equal(url.origin, "https://api.snaptrade.com");
-    assert.equal(url.pathname, "/snapTrade/registerUser");
-    // Register runs before any user exists: no userId/userSecret in query.
-    assert.equal(
-      url.search.slice(1),
-      `clientId=${CLIENT_ID}&timestamp=${TIMESTAMP}`,
-    );
-    assert.equal(call.init.body, JSON.stringify({ userId: USER_ID }));
-
-    const expected = oracleSignature(
-      CONSUMER_KEY,
-      `{"content":{"userId":"${USER_ID}"},"path":"/snapTrade/registerUser","query":"clientId=${CLIENT_ID}&timestamp=${TIMESTAMP}"}`,
-    );
-    assert.equal(signatureOf(call), expected);
-  } finally {
-    mock.restore();
-  }
-});
-
-test("getLoginRedirectUri sends user creds in the query and null content when no options", async () => {
+test("getLoginRedirectUri sends clientId + timestamp only, null content when no options", async () => {
   const redirect = "https://app.passiv.com/snapTrade/redeemToken?token=TEST&clientId=TEST_CLIENT";
   const mock = mockFetch({ redirectURI: redirect });
   try {
@@ -224,16 +215,14 @@ test("getLoginRedirectUri sends user creds in the query and null content when no
     assert.equal(call.init.method, "POST");
     const url = new URL(call.url);
     assert.equal(url.pathname, "/snapTrade/login");
-    assert.equal(
-      url.search.slice(1),
-      `clientId=${CLIENT_ID}&timestamp=${TIMESTAMP}&userId=${USER_ID}&userSecret=${USER_SECRET}`,
-    );
+    // Personal mode: no userId/userSecret in the query.
+    assertNoUserPair(call);
     // No portal options: no body is sent at all.
     assert.equal(call.init.body, undefined);
 
     const expected = oracleSignature(
       CONSUMER_KEY,
-      `{"content":null,"path":"/snapTrade/login","query":"clientId=${CLIENT_ID}&timestamp=${TIMESTAMP}&userId=${USER_ID}&userSecret=${USER_SECRET}"}`,
+      `{"content":null,"path":"/snapTrade/login","query":"${PERSONAL_QUERY}"}`,
     );
     assert.equal(signatureOf(call), expected);
   } finally {
@@ -241,7 +230,7 @@ test("getLoginRedirectUri sends user creds in the query and null content when no
   }
 });
 
-test("getLoginRedirectUri with options sends them as the signed body", async () => {
+test("getLoginRedirectUri with options sends them as the signed body, still no user pair", async () => {
   const mock = mockFetch({
     redirectURI: "https://app.passiv.com/snapTrade/redeemToken?token=TEST",
   });
@@ -252,13 +241,14 @@ test("getLoginRedirectUri with options sends them as the signed body", async () 
     });
 
     const call = mock.calls[0];
+    assertNoUserPair(call);
     assert.equal(
       call.init.body,
       JSON.stringify({ broker: "WEALTHSIMPLE", connectionType: "read" }),
     );
     const expected = oracleSignature(
       CONSUMER_KEY,
-      `{"content":{"broker":"WEALTHSIMPLE","connectionType":"read"},"path":"/snapTrade/login","query":"clientId=${CLIENT_ID}&timestamp=${TIMESTAMP}&userId=${USER_ID}&userSecret=${USER_SECRET}"}`,
+      `{"content":{"broker":"WEALTHSIMPLE","connectionType":"read"},"path":"/snapTrade/login","query":"${PERSONAL_QUERY}"}`,
     );
     assert.equal(signatureOf(call), expected);
   } finally {
@@ -266,7 +256,7 @@ test("getLoginRedirectUri with options sends them as the signed body", async () 
   }
 });
 
-test("listAccounts GETs /accounts with user creds in the query", async () => {
+test("listAccounts GETs /accounts with clientId + timestamp only", async () => {
   const mock = mockFetch([{ id: "acc-1", name: "TFSA" }]);
   try {
     const accounts = await client().listAccounts();
@@ -276,15 +266,12 @@ test("listAccounts GETs /accounts with user creds in the query", async () => {
     assert.equal(call.init.method, "GET");
     const url = new URL(call.url);
     assert.equal(url.pathname, "/accounts");
-    assert.equal(
-      url.search.slice(1),
-      `clientId=${CLIENT_ID}&timestamp=${TIMESTAMP}&userId=${USER_ID}&userSecret=${USER_SECRET}`,
-    );
+    assertNoUserPair(call);
     assert.equal(call.init.body, undefined);
 
     const expected = oracleSignature(
       CONSUMER_KEY,
-      `{"content":null,"path":"/accounts","query":"clientId=${CLIENT_ID}&timestamp=${TIMESTAMP}&userId=${USER_ID}&userSecret=${USER_SECRET}"}`,
+      `{"content":null,"path":"/accounts","query":"${PERSONAL_QUERY}"}`,
     );
     assert.equal(signatureOf(call), expected);
   } finally {
@@ -292,7 +279,7 @@ test("listAccounts GETs /accounts with user creds in the query", async () => {
   }
 });
 
-test("getPositions and getTransactions use the account path with user creds", async () => {
+test("getPositions and getTransactions use the account path, no user pair", async () => {
   const mock = mockFetch([]);
   try {
     await client().getPositions("TFSA-1");
@@ -308,26 +295,29 @@ test("getPositions and getTransactions use the account path with user creds", as
     );
     for (const call of mock.calls) {
       assert.equal(call.init.method, "GET");
-      assert.ok(new URL(call.url).searchParams.get("userId") === USER_ID);
+      assertNoUserPair(call);
     }
   } finally {
     mock.restore();
   }
 });
 
-test("user-scoped calls fail fast naming the missing env var", async () => {
-  const noUser = client({ userId: null, userSecret: null });
-  await assert.rejects(
-    () => noUser.listAccounts(),
-    /SNAPRADE_USER_ID/,
-    "missing userId must name SNAPRADE_USER_ID",
-  );
-  const noSecret = client({ userId: USER_ID, userSecret: null });
-  await assert.rejects(
-    () => noSecret.listAccounts(),
-    /SNAPRADE_USER_SECRET/,
-    "missing userSecret must name SNAPRADE_USER_SECRET",
-  );
+test("no personal-mode call sends userId or userSecret anywhere", async () => {
+  // One sweep over every endpoint the client exposes: query string and
+  // body of each captured request must be free of the user pair.
+  const mock = mockFetch({ redirectURI: "https://example.invalid/portal" });
+  try {
+    await client().getLoginRedirectUri({ broker: "WEALTHSIMPLE" });
+    await client().listAccounts();
+    await client().getPositions("TFSA-1");
+    await client().getTransactions("TFSA-1");
+    assert.equal(mock.calls.length, 4);
+    for (const call of mock.calls) {
+      assertNoUserPair(call);
+    }
+  } finally {
+    mock.restore();
+  }
 });
 
 test("a non-OK response throws with the status and makes no further calls", async () => {

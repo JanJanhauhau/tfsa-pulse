@@ -160,33 +160,31 @@ npm install
 
 1. **Keys in `.env.local`** — never commit this file:
    - `SNAPRADE_CLIENT_ID` and `SNAPRADE_CONSUMER_KEY` — SnapTrade
-     dashboard → API Key page → create a test API key.
+     dashboard → API Key page → create a Personal API key. (This is a
+     Personal key, not a Commercial one — see the note below.)
    - `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` —
      Supabase dashboard → Settings → API.
    - `DEMO_MODE=false`.
-2. **Register a SnapTrade user** (one time):
-   ```sh
-   npm run register
-   ```
-   It prints a `userId`, a `userSecret` (shown once — save it now),
-   and a Connection Portal URL. Add the two printed lines to
-   `.env.local`:
-   ```sh
-   SNAPRADE_USER_ID=<printed userId>
-   SNAPRADE_USER_SECRET=<printed userSecret>
-   ```
-3. **Link Wealthsimple** — open the printed portal URL in your browser
-   (it expires in 5 minutes) and link Wealthsimple (read-only).
-   A Wealthsimple link made in SnapTrade's personal dashboard does
-   NOT carry over to this API user — the portal URL from the register
-   step is the link that counts.
-4. **Sync**:
+2. **Link Wealthsimple** — in the SnapTrade Dashboard, connect
+   Wealthsimple (read-only). With a Personal API key the key IS the
+   user, so a link made in the dashboard already belongs to this key —
+   the sync sees it without re-linking. If the account is not
+   connected yet, the Connection Portal (POST /snapTrade/login) opens
+   for the key owner's own connections.
+3. **Sync**:
    ```sh
    npm run sync
    ```
    Optional flags: `--snapshot-date YYYY-MM-DD` (default today) and
    `--usd-cad <rate>` (default 1.426). It upserts the accounts row,
    then the holdings and transactions for that snapshot date.
+
+> Personal vs Commercial: this project uses a Personal API key, so
+> there is no register step and no `SNAPRADE_USER_ID` /
+> `SNAPRADE_USER_SECRET` — account data is fetched without a user
+> pair. The first version used the commercial flow (`registerUser`),
+> but with a Personal key that call fails with 400: POST
+> /snapTrade/registerUser is commercial-only. Do not re-add it.
 
 ## Decisions and trade-offs
 
@@ -243,8 +241,8 @@ See `docs/PRD.md` for the original brief and success criteria.
 - **SnapTrade sync** — `lib/snaptrade.ts` +
   `scripts/sync-snaptrade.ts`: config from env vars, client setup, fetch
   holdings/transactions, map to schema rows, upsert. Auth is implemented
-  from the SnapTrade docs (HMAC-SHA256 request signature, plus
-  `registerUser` and the Connection Portal login); `npm run sync` runs
+  from the SnapTrade docs (HMAC-SHA256 request signature, Personal API
+  key — no registerUser, no user pair); `npm run sync` runs
   the real sync once DEMO_MODE=false and the env vars are set. Real sync
   still needs the Supabase client plugged into the `SyncDb` interface.
 - **Env loading for scripts** — `lib/env.ts`: loads `.env.local` for

@@ -5,12 +5,14 @@
 //   npm run sync
 //   npm run sync -- --snapshot-date 2026-12-02 --usd-cad 1.426
 //
-// Before the first sync, run `npm run register` (registers one SnapTrade
-// user, prints the Connection Portal URL) and link Wealthsimple in that
-// portal. Auth is wired (lib/snaptrade.ts, from the SnapTrade docs): with
-// DEMO_MODE=false and the env vars set, this makes REAL network calls to
-// api.snaptrade.com and writes to Supabase (lib/supabase-db.ts). With no
-// keys it fails fast naming the missing variable.
+// Personal mode (lib/snaptrade.ts): the Personal API key IS the user —
+// no register step, no userId/userSecret. Link Wealthsimple in the
+// SnapTrade Dashboard first (that link already belongs to this key);
+// the sync then sees it. Auth is wired (lib/snaptrade.ts, from the
+// SnapTrade docs): with DEMO_MODE=false and the env vars set, this
+// makes REAL network calls to api.snaptrade.com and writes to Supabase
+// (lib/supabase-db.ts). With no keys it fails fast naming the missing
+// variable.
 //
 // Guards:
 //   - Refuses to run in demo mode (DEMO_MODE=true): the demo runs on the
@@ -61,8 +63,8 @@ async function main(): Promise<void> {
   } catch (err) {
     console.error(
       `Sync cannot start: ${(err as Error).message}\n` +
-        "Link your Wealthsimple TFSA on SnapTrade's connection screen " +
-        "first, then put the userId/userSecret pair in .env.local.",
+        "Link your Wealthsimple TFSA in the SnapTrade Dashboard first, " +
+        "then put SNAPRADE_CLIENT_ID and SNAPRADE_CONSUMER_KEY in .env.local.",
     );
     process.exit(1);
   }
@@ -82,7 +84,7 @@ async function main(): Promise<void> {
   const db = createSupabaseSyncDb(supabase);
 
   console.error("Sync plan (real mode — network calls to api.snaptrade.com):");
-  console.error(`  1. List SnapTrade accounts for the linked user`);
+  console.error(`  1. List SnapTrade accounts for the Personal key`);
   console.error(`  2. Upsert each account into Postgres (accounts table)`);
   console.error(`  3. Pull positions + transactions for each TFSA account`);
   console.error(`  4. Map to holdings_snapshots / transactions rows`);
