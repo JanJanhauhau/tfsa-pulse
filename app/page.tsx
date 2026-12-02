@@ -1,14 +1,46 @@
-import { DEMO_HOLDINGS, DEMO_MONTHLY_RETURNS, DEMO_PORTFOLIO } from "@/lib/demo-data";
+import Nav from "@/components/nav";
+import { fmtCad, fmtPct } from "@/lib/format";
+import { getDemoHoldings } from "@/lib/holdings";
+import { DEMO_INSIGHT_LABEL, getWeeklyInsight } from "@/lib/ai";
+import {
+  benchmarkComparison,
+  benchmarkReturn,
+  timeWeightedReturn,
+} from "@/lib/performance";
+import { DEMO_MONTHLY_RETURNS, DEMO_PORTFOLIO } from "@/lib/demo-data";
 
-const fmtCad = (n: number) =>
-  n.toLocaleString("en-CA", { style: "currency", currency: "CAD" });
-
-export default function Home() {
+export default async function Home() {
   const p = DEMO_PORTFOLIO;
+  const insight = await getWeeklyInsight();
   const roomUsedPct = Math.round(
     ((p.contributionRoomTotal - p.contributionRoom) / p.contributionRoomTotal) * 100,
   );
-  const outperformance = (p.timeWeightedReturn1y - p.benchmarkReturn1y).toFixed(1);
+
+  // 1-year headline figures are labelled demo values in demo-data.ts —
+  // the demo only has 6 months of monthly returns, so they stay as-is.
+  const outperformance1y = (p.timeWeightedReturn1y - p.benchmarkReturn1y).toFixed(1);
+
+  // 6-month returns, computed from the demo monthly series (not hardcoded):
+  // portfolio via timeWeightedReturn, XEQT via benchmarkReturn over a
+  // price series rebuilt from the monthly XEQT returns (starting at 100).
+  // They compound to ~6.54% vs ~4.99% — the 6-month figure, NOT the
+  // 9.4% / 7.1% 1-year figures above.
+  const portfolio6m = timeWeightedReturn(
+    DEMO_MONTHLY_RETURNS.map((m) => m.portfolio / 100),
+  );
+  const xeqtCloses = DEMO_MONTHLY_RETURNS.reduce<number[]>(
+    (closes, m) => {
+      closes.push(closes[closes.length - 1] * (1 + m.xeqt / 100));
+      return closes;
+    },
+    [100],
+  );
+  const xeqt6m = benchmarkReturn(xeqtCloses);
+  const comparison6m = benchmarkComparison(portfolio6m, xeqt6m);
+
+  // Holding weights computed via lib/performance.ts (computeWeights).
+  const holdings = getDemoHoldings();
+
   const maxBar = Math.max(
     ...DEMO_MONTHLY_RETURNS.flatMap((m) => [m.portfolio, m.xeqt]),
   );
@@ -21,6 +53,8 @@ export default function Home() {
           DEMO DATA — realistic fake numbers for the public demo. No real
           balances. As of {p.asOf}.
         </p>
+
+        <Nav current="/" />
 
         <header className="mt-6">
           <h1 className="text-3xl font-bold tracking-tight">TFSA Pulse</h1>
@@ -47,21 +81,31 @@ export default function Home() {
               +{p.timeWeightedReturn1y}%
             </p>
             <p className="text-sm text-zinc-500">
-              XEQT +{p.benchmarkReturn1y}% — you beat it by {outperformance} pts
+              XEQT +{p.benchmarkReturn1y}% — you beat it by {outperformance1y} pts
             </p>
           </div>
           <div className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
             <p className="text-sm text-zinc-500">Dividends (YTD)</p>
             <p className="mt-1 text-2xl font-bold">{fmtCad(p.dividendsYtd)}</p>
-            <p className="text-sm text-zinc-500">Across 4 holdings</p>
+            <p className="text-sm text-zinc-500">
+              Across {holdings.length} holdings
+            </p>
           </div>
         </section>
 
-        {/* Return vs XEQT — chart placeholder (real chart lands Day 4) */}
+        {/* Return vs XEQT — 6-month TWR, computed from the monthly series */}
         <section className="mt-6 rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
           <h2 className="text-lg font-semibold">Return vs XEQT — monthly</h2>
-          <p className="text-sm text-zinc-500">
-            Chart placeholder (Day 4). Bars are monthly returns, %.
+          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+            6-month time-weighted return:{" "}
+            <span className="font-semibold text-emerald-600">
+              +{fmtPct(comparison6m.portfolio)}
+            </span>{" "}
+            vs XEQT{" "}
+            <span className="font-semibold">+{fmtPct(comparison6m.benchmark)}</span>{" "}
+            — you beat it by{" "}
+            {(comparison6m.outperformance * 100).toFixed(2)} pts over 6 months.
+            (1-year figures above are separate demo values.)
           </p>
           <div className="mt-4 flex items-end gap-3" aria-label="Monthly returns chart">
             {DEMO_MONTHLY_RETURNS.map((m) => (
@@ -88,7 +132,7 @@ export default function Home() {
           </p>
         </section>
 
-        {/* Contribution room */}
+        {/* Contribution room — hand-entered value, per the PRD */}
         <section className="mt-6 rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
           <h2 className="text-lg font-semibold">Contribution room</h2>
           <p className="mt-1 text-2xl font-bold">{fmtCad(p.contributionRoom)} left</p>
@@ -107,11 +151,11 @@ export default function Home() {
           </p>
         </section>
 
-        {/* Holdings */}
+        {/* Holdings summary — weights computed via computeWeights */}
         <section className="mt-6 rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
           <h2 className="text-lg font-semibold">Holdings</h2>
           <ul className="mt-2 divide-y divide-zinc-200 dark:divide-zinc-800">
-            {DEMO_HOLDINGS.map((h) => (
+            {holdings.map((h) => (
               <li key={h.symbol} className="flex items-center justify-between py-2">
                 <div>
                   <p className="font-medium">{h.symbol}</p>
@@ -126,19 +170,37 @@ export default function Home() {
               </li>
             ))}
           </ul>
+          <p className="mt-3 text-sm">
+            <a href="/holdings" className="font-medium text-emerald-600 hover:underline">
+              View all holdings →
+            </a>
+          </p>
         </section>
 
-        {/* AI Insights — Day 5 */}
-        <section className="mt-6 rounded-xl border border-dashed border-zinc-300 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-900">
+        {/* AI Insights — weekly insight from lib/ai.ts (Day 5) */}
+        <section className="mt-6 rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
           <h2 className="text-lg font-semibold">AI Insights</h2>
-          <p className="text-sm text-zinc-500">
-            Coming Day 5: a weekly plain-language insight from the Claude API,
-            citing the numbers above. Informational only — no buy/sell advice.
+          {insight.demo ? (
+            <p className="mt-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-200">
+              {DEMO_INSIGHT_LABEL}
+            </p>
+          ) : insight.source === "error" ? (
+            <p className="mt-1 inline-block rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-800 dark:bg-red-950 dark:text-red-200">
+              Insight unavailable — showing last-known numbers
+            </p>
+          ) : null}
+          <p className="mt-2 text-sm leading-relaxed text-zinc-700 dark:text-zinc-300">
+            {insight.text}
+          </p>
+          <p className="mt-3 text-sm">
+            <a href="/ask" className="font-medium text-emerald-600 hover:underline">
+              Ask my portfolio →
+            </a>
           </p>
         </section>
 
         <footer className="mt-8 text-center text-xs text-zinc-400">
-          TFSA Pulse · Day 1 skeleton · Demo mode · Built against a
+          TFSA Pulse · Demo mode · Built against a
           client-style brief (fictional client) at Wytech Consulting Inc.
         </footer>
       </main>

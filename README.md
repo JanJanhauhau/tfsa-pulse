@@ -45,6 +45,41 @@ SnapTrade / market APIs
 Data flows one way. The dashboard and AI layer never talk to a brokerage
 directly.
 
+```mermaid
+flowchart TB
+    subgraph External["External services (read-only)"]
+        ST[SnapTrade API]
+        MK[Market data APIs]
+        CL[Claude API]
+    end
+    subgraph Sync["Sync job (run by hand in the MVP)"]
+        SY[scripts/sync-snaptrade.ts]
+    end
+    subgraph DB["Postgres — Supabase"]
+        PG[(accounts · holdings_snapshots · transactions · benchmarks · fx_rates)]
+    end
+    subgraph App["Next.js app (Vercel)"]
+        OV[Overview / Holdings]
+        AI[AI layer — weekly insight + Ask]
+    end
+    subgraph Quality["Quality & security gates"]
+        CI[GitHub Actions CI — typecheck · build · tests · gitleaks]
+        HOOK[gitleaks pre-commit hook]
+        AUTH[Supabase Auth scaffolding — disabled in demo mode]
+    end
+    ST --> SY
+    MK --> SY
+    SY --> PG
+    PG --> OV
+    PG --> AI
+    CL --> AI
+    CI -.-> App
+    HOOK -.-> App
+    AUTH -.-> App
+```
+
+The ER diagram for the five tables is under "Data model (Day 2)" below.
+
 ### Data model (Day 2)
 
 Schema: `supabase/migrations/0001_init.sql`. `benchmarks` and `fx_rates`
@@ -122,8 +157,15 @@ Supabase login.
   hand-checked numbers.
 - **Demo data in public:** the public demo never shows real balances;
   real-data mode stays local.
+- **Canned demo AI, live code path behind a key:** in demo mode the
+  insight and Ask answers are deterministic and labelled as demo, so the
+  prototype is reviewable with no key; the real Claude tool-use loop is
+  written but untested live (no key exists yet).
+- **No new dependencies for the AI layer:** the Anthropic API is called
+  with plain `fetch`, and tests use Node's built-in `node:test` — the
+  prototype adds no SDK or test-framework weight.
 
-*(To be expanded as the build progresses — see `docs/PRD.md`.)*
+See `docs/PRD.md` for the original brief and success criteria.
 
 ## Security and privacy
 
@@ -205,12 +247,223 @@ Supabase login.
   `toTransactionRow`: CAD pass-through, USD × 1.426, type mapping).
   Run with `npm test`.
 
-Still needs the user: create the `tfsa-pulse` repo on GitHub; create the
-Supabase project and apply the migration; link Wealthsimple on SnapTrade's
-own connection screen and fill in `.env.local`; Figma sketches and Vercel
-deploy are still open from Day 1.
+## Day 4 — dashboard UI (done)
+
+- **Overview** — `app/page.tsx`: the Day 1 skeleton wired to the Day 3
+  engine. The 6-month return vs XEQT is now computed, not hardcoded:
+  portfolio TWR via `timeWeightedReturn` on the monthly series
+  (+6.54%) and XEQT via `benchmarkReturn` over a price series rebuilt
+  from the monthly XEQT returns (+4.99%), outperformance +1.56 pts.
+  The 1-year headline (9.4% vs 7.1%) stays a labelled 1-year demo value
+  — the demo has no 12-month series, so none was fabricated. Holding
+  weights come from `computeWeights` (`lib/holdings.ts` maps the demo
+  holdings to snapshot rows first). Contribution room still shows the
+  hand-entered $12,500 (per the PRD), not the $80,000 the transaction
+  history would reconcile to.
+- **Holdings page** — `app/holdings/page.tsx`: table on `sm+` screens,
+  stacked cards on phones (no horizontal scrolling); totals row sums to
+  $18,420.55 / 100%. Navigation (Overview / Holdings) on both pages
+  (`components/nav.tsx`).
+- **States, all real code paths** — loading skeleton
+  (`app/loading.tsx`, `app/holdings/loading.tsx`,
+  `components/loading-skeleton.tsx`); empty state when the holdings
+  list is empty (`components/holdings-states.tsx`, reachable in demo
+  via `/holdings?demo=empty`); error state when loading throws (same
+  component file, reachable in demo via `/holdings?demo=error` —
+  demo-only simulation, clearly labelled on the page).
+- **Helpers** — `lib/format.ts` (`fmtCad`, `fmtPct`); `lib/holdings.ts`
+  (`getDemoHoldings`, `loadDemoHoldings`) is the seam where real-mode
+  Postgres loading will plug in later.
+- `lib/demo-data.ts` and `lib/performance.ts` untouched.
+
+## Day 5 — AI layer (done)
+
+- **Weekly insight** — `lib/ai.ts`: `getWeeklyInsight()`. In demo mode
+  (or with no key) it returns a canned 5-sentence insight built from the
+  real demo numbers — 9.4% vs XEQT 7.1%, 6.54% vs 4.99% over 6 months,
+  dividends $312.40, largest holding XEQT 40%, $12,500 room left —
+  labelled "Demo insight — not generated live". With a key and
+  `DEMO_MODE=false` it calls the Anthropic Messages API directly with
+  `fetch` (no new SDK dependency; model from `ANTHROPIC_MODEL`, default
+  `claude-sonnet-4-5`), with a system prompt that says: informational
+  only, no personalized advice, no buy/sell recommendations, cite the
+  numbers used, plain language a planner can review. Only holdings and
+  numbers are sent — never account numbers or personal identifiers.
+  Any API error is caught and returned as a graceful failure message,
+  never a crash.
+- **"Ask my portfolio"** — `lib/ask.ts`: exactly three read-only tools,
+  each a pure function over the demo data — `getHoldings` (symbols,
+  names, values, weights), `getPerformance` (1y 9.4% vs 7.1%, +2.3 pts;
+  6-month computed 6.54% vs 4.99%), `getContributionRoom` ($12,500 left
+  of $95,000, hand-entered, plus the 1%/month over-contribution
+  warning). `askPortfolio(question)` checks guardrails first — any
+  trading instruction or personalized-advice request (buy/sell/hold,
+  "should I…", "what should I invest in", recommendations) is refused
+  with a short restatement of the boundary. In demo mode it answers
+  deterministically without an LLM: keyword-match to the relevant
+  tool(s), run them, compose a plain-language answer citing the
+  numbers. With a key it runs the real tool-use loop against the
+  Anthropic API (send tools, execute returned calls locally, send
+  results back, return the final text) — code only, untested live
+  because no key exists. Every answer ends with "Informational only —
+  not financial advice."
+- **UI** — the Overview's AI Insights placeholder is now the real
+  weekly insight (demo label shown in demo mode); new Ask page at
+  `/ask` (`app/ask/page.tsx` + client chat `components/ask-chat.tsx`),
+  posting to `app/api/ask/route.ts`, which calls `askPortfolio`. "Ask"
+  added to the nav. DEMO DATA banner unchanged.
+- **Tests** — `tests/ai.test.ts` (node:test, same style as the Day 3
+  tests): all four refusal phrasings, the three tools' demo numbers,
+  demo answers for vs-XEQT / room / dividends / largest holding /
+  6-month questions, and the weekly insight's numbers + demo label.
+  `npm test` now runs everything in `tests/`.
+- **Eval set** — `docs/ai-eval.md`: 10 questions with expected answers
+  (facts/numbers each must contain, or "must refuse" for the 3 trading
+  questions). Re-run by hand in live mode once a key exists — the
+  model's wording will vary, the numbers it cites must not.
+- **Env** — `.env.example` gains the optional `ANTHROPIC_MODEL=` (empty
+  value). No key exists anywhere; the code runs in demo mode and fails
+  gracefully without one.
+
+## Day 6 — production quality (done)
+
+- **CI** — `.github/workflows/ci.yml`: on push and pull_request,
+  ubuntu-latest, Node 22 (LTS at the time; local dev uses Node 24.22.1),
+  `npm ci`, `npm run typecheck`, `npm run build`, `npm test`, plus a
+  gitleaks scan (official `gitleaks/gitleaks-action@v2`). Minimal —
+  no deploy step yet, because there is no repo or Vercel project.
+- **Gitleaks** — `.gitleaks.toml` extends the default rule set with
+  no custom allowlist entries (nothing sensitive is allowlisted).
+  Pre-commit hook at `.githooks/pre-commit` runs
+  `gitleaks protect --staged` when gitleaks is installed; when it
+  isn't, it prints a warning and lets the commit proceed — it never
+  blocks a commit just because the scanner is missing. Enable it
+  (once the repo exists) with `git config core.hooksPath .githooks`,
+  after installing gitleaks
+  (`brew install gitleaks`, or see
+  https://github.com/gitleaks/gitleaks#installing). No husky, no new
+  npm dependency. GitHub Secret Scanning + Push Protection still need
+  turning on in repo settings (a user step).
+- **Supabase Auth scaffolding** — `lib/auth.ts`: `getSession()`,
+  `signInWithEmail()`, `signOut()`, `requireAuth()` for future
+  protected routes, plus an exported `authDisabled` state. Auth is
+  gracefully disabled when `DEMO_MODE=true` or either
+  `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` is
+  missing — functions return a clear "auth not configured" result
+  instead of throwing or calling out, and env values are never
+  logged. `@supabase/supabase-js` is deliberately NOT installed (no
+  Supabase project exists yet); the client is created through a lazy
+  dynamic import behind a minimal local interface, so the file
+  compiles and tests pass without the package. When the Supabase
+  project exists, the user step is just
+  `npm install @supabase/supabase-js` — nothing in `lib/auth.ts`
+  needs to change. Tests in `tests/auth.test.ts` cover the disabled
+  behaviour in demo mode, with missing env vars, and the
+  env-set-but-package-missing path.
+- **Lighthouse — not run.** No Chrome/Chromium binary exists in this
+  environment (checked: no `chromium` / `google-chrome` / `firefox`
+  binary, and `npx lighthouse` is not installed — downloading it
+  would also pull a browser). No scores are claimed and none were
+  faked. The real 90+ check needs the deployed Vercel URL, which
+  does not exist yet — run it there on Day 7 or at deploy time.
+- **Tester checklist** — `docs/tester-checklist.md`: one page for the
+  3 testers (flows to try on the demo, what to report, known
+  limitations). Nobody has been recruited yet.
+
+## Day 7 — showcase (done)
+
+- **README polish** — this file, end to end: every figure re-checked
+  against the code (portfolio $18,420.55; 1y TWR 9.4% vs XEQT 7.1%,
+  +2.3 pts; 6-month TWR 6.54% vs XEQT 4.99%, +1.56 pts; dividends
+  $312.40; room $12,500 of $95,000, hand-entered; 82 tests), plus the
+  mermaid architecture diagram above and the "Still needs the user"
+  list below. No demo-data values or library code changed.
+- **Screenshots / GIF — not captured.** No browser or screenshot tool
+  exists in this environment (checked: no `chromium` /
+  `google-chrome` / `firefox` binary, no Playwright or Puppeteer; a
+  browser was not downloaded just for this). Nothing was faked.
+  `docs/showcase/README.md` lists exactly which shots to take once
+  the site is deployed or on a machine with a browser (Overview,
+  Holdings, Ask with a question answered, demo banner visible).
+- **Loom script** — `docs/loom-script.md`: a ~55-second script
+  (~154 words) covering the problem, the demo walkthrough, the AI
+  insight + guardrails, and what was learned. No video was recorded.
+- **LinkedIn post** — `docs/linkedin-post.md`: a short draft, honestly
+  framed (internship at Wytech Consulting Inc., fictional client,
+  demo data only). Nothing was posted.
+- **Derek sign-off** — `docs/derek-signoff.md`: a one-page checklist
+  of what Derek reviews and a sign-off line, for the user to take to
+  him. Nobody was contacted.
+- **Verification** — `npm run build` and `npm test` re-run after all
+  edits; both pass (82 tests: 26 AI + 13 auth + 43 performance).
 
 ## How I used Claude Code
 
-*(Placeholder — filled in as the build progresses: what was delegated to
-Claude Code, what was reviewed and fixed, and what the model got wrong.)*
+What was delegated to Claude Code across Days 1–7:
+
+- **Day 1 — scaffold:** Next.js 16.5 + React 19 + TypeScript strict +
+  Tailwind 4 app skeleton, Overview page on demo data, PRD, security
+  rules in `CLAUDE.md`.
+- **Day 2 — data layer:** the 5-table Postgres schema + migration,
+  the seed script with invariant checks, and the SnapTrade sync
+  skeleton (auth deliberately not implemented).
+- **Day 3 — performance engine:** `lib/performance.ts` (TWR,
+  benchmarks, FX, dividends, room, weights) with unit tests against
+  hand-checked numbers.
+- **Day 4 — dashboard UI:** Overview wired to the engine, Holdings
+  page, loading/empty/error states.
+- **Day 5 — AI layer:** the weekly insight, the three-tool "Ask my
+  portfolio" chat with guardrails, the Ask page, and the 10-question
+  eval set.
+- **Day 6 — production quality:** CI workflow, gitleaks config +
+  pre-commit hook, Supabase Auth scaffolding, tester checklist.
+- **Day 7 — showcase:** this README polish, the Loom script, the
+  LinkedIn draft, the Derek sign-off checklist, and the screenshots
+  note. No library code was changed on Day 7.
+
+What was reviewed and verified: every build and test run was run and
+checked (`npm run build`, `npm run typecheck`, `npm test` — 82 tests
+passing), dev-server renders were checked page by page, and every
+number in the README was grepped back against `lib/demo-data.ts`,
+`lib/performance.ts`, `lib/ai.ts`, and `lib/ask.ts` on Day 7.
+
+What the model got wrong, or had to be fixed:
+
+- **Day 4 — 6-month outperformance stated as +1.55 pts**, corrected
+  to **+1.56 pts**, the value the engine actually computes
+  (6.54% vs 4.99%).
+- **Day 3 — the demo's hand-entered room ($12,500 left) does not
+  reconcile with its transaction history** ($15,000 contributed would
+  leave $80,000 of the $95,000). The numbers were not silently
+  changed; the discrepancy is documented in the code and in this
+  README, per the PRD (room is hand-entered; CRA has no API), and
+  real mode should reconcile from transactions.
+- **Day 5 — extensionless imports in `lib/holdings.ts`** broke the
+  build under this project's module setup; fixed by using explicit
+  `.ts` extensions on relative imports (the form now used across
+  `lib/`).
+
+## Still needs the user
+
+Nothing below has been done — each item needs the user (or Derek):
+
+- [ ] Create the `tfsa-pulse` repo on GitHub; turn on Secret Scanning
+      + Push Protection in repo settings; install gitleaks and run
+      `git config core.hooksPath .githooks`.
+- [ ] Create the Supabase project and apply
+      `supabase/migrations/0001_init.sql`; then
+      `npm install @supabase/supabase-js` to switch the auth
+      scaffolding on.
+- [ ] Link Wealthsimple on SnapTrade's own connection screen and fill
+      in `.env.local` (SnapTrade keys, market data key, Claude API
+      key). Never commit this file.
+- [ ] Deploy to Vercel (production keys in Vercel Environment
+      Variables only).
+- [ ] Run Lighthouse against the deployed URL and confirm 90+;
+      capture the screenshots/GIF listed in
+      `docs/showcase/README.md`.
+- [ ] Figma sketches of the three pages (Overview, Holdings, Ask).
+- [ ] Recruit the 3 testers and hand them `docs/tester-checklist.md`.
+- [ ] Record the Loom from `docs/loom-script.md` (60 seconds).
+- [ ] Post the LinkedIn draft from `docs/linkedin-post.md`.
+- [ ] Derek sign-off — take him `docs/derek-signoff.md`.

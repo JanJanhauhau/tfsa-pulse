@@ -1,0 +1,9 @@
+# Gitleaks configuration for TFSA Pulse.
+#
+# Extends the built-in default rule set. There are deliberately NO custom
+# allowlist entries — nothing sensitive is allowlisted. If a secret is
+# ever committed by mistake, rotate it immediately (see README
+# "Security and privacy"); deleting the commit is not enough, because
+# Git history keeps it.
+[extend]
+useDefault = true

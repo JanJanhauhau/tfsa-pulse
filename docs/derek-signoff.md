@@ -1,0 +1,48 @@
+# Derek sign-off — TFSA Pulse
+
+For Jan to take to Derek (Wytech Consulting Inc.). Nothing here has
+been sent to anyone — this is a checklist for an in-person review.
+
+## What Derek reviews
+
+- [ ] **README** (`README.md`) — the problem, what the prototype
+      does, the architecture, the honest "How I used Claude Code"
+      section, and the "Still needs the user" list. Every figure
+      re-checked against the code on Day 7.
+- [ ] **Demo walkthrough** — Overview (`/`), Holdings (`/holdings`),
+      Ask (`/ask`) on demo data. Suggested script:
+      `docs/loom-script.md` (~60 seconds). The amber DEMO DATA
+      banner is visible on every page.
+- [ ] **Test suite passing** — `npm test`: 82 tests (26 AI + 13 auth
+      + 43 performance), plus `npm run build` and
+      `npm run typecheck` green. Every performance formula is unit
+      tested against hand-checked numbers.
+- [ ] **Security posture**
+  - [ ] No secrets anywhere in the code, logs, tests, or fixtures;
+        all keys come from env vars (`.env.local`, never committed).
+  - [ ] Demo data only — the public demo shows fake numbers; no real
+        balances, accounts, or credentials.
+  - [ ] Read-only sync by design: SnapTrade connection is read-only,
+        no trading; the sync skeleton's auth is deliberately not
+        implemented, so no network call can leave the laptop yet.
+  - [ ] Gitleaks config + pre-commit hook; GitHub Secret Scanning +
+        Push Protection to be turned on when the repo is created.
+  - [ ] AI guardrails: informational only, no buy/sell advice, no
+        account numbers or personal identifiers sent to the Claude
+        API; Ask refuses trading instructions and advice requests
+        (verified by `tests/ai.test.ts` and `docs/ai-eval.md`).
+- [ ] **Known gaps, stated plainly** — no GitHub repo, no Supabase
+      project, no SnapTrade link, no Vercel deploy, no Figma
+      sketches, Lighthouse never run, live Claude API never tested
+      (no key exists). See README "Still needs the user".
+
+## Sign-off
+
+> I reviewed the TFSA Pulse prototype (README, demo walkthrough,
+> test suite, and security posture above) and am happy for Jan to
+> proceed with: recording the Loom / posting on LinkedIn / sharing
+> the repo publicly *(circle as applicable)*.
+>
+> Name: ______________________ Date: __________
+>
+> Notes / conditions: ________________________________________

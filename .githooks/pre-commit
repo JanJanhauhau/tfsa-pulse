@@ -1,0 +1,20 @@
+#!/bin/sh
+# TFSA Pulse pre-commit hook — scans staged changes for secrets with gitleaks.
+#
+# Enable it (once the repo exists) with:
+#   git config core.hooksPath .githooks
+# and install gitleaks from https://github.com/gitleaks/gitleaks#installing
+# (e.g. `brew install gitleaks`).
+#
+# If gitleaks is not installed yet, this hook only warns and lets the
+# commit proceed — it never blocks a commit just because the scanner
+# is missing. The CI workflow runs gitleaks on every push as a backstop.
+
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks protect --staged --verbose
+else
+  echo "warning: gitleaks is not installed — skipping pre-commit secret scan." >&2
+  echo "Install it: https://github.com/gitleaks/gitleaks#installing" >&2
+  echo "Then enable this hook with: git config core.hooksPath .githooks" >&2
+  exit 0
+fi
