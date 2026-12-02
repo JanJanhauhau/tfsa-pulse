@@ -13,8 +13,8 @@ been sent to anyone — this is a checklist for an in-person review.
       Ask (`/ask`) on demo data. Suggested script:
       `docs/loom-script.md` (~60 seconds). The amber DEMO DATA
       banner is visible on every page.
-- [ ] **Test suite passing** — `npm test`: 82 tests (26 AI + 13 auth
-      + 43 performance), plus `npm run build` and
+- [ ] **Test suite passing** — `npm test`: 94 tests (26 AI + 13 auth
+      + 43 performance + 12 SnapTrade), plus `npm run build` and
       `npm run typecheck` green. Every performance formula is unit
       tested against hand-checked numbers.
 - [ ] **Security posture**
@@ -23,16 +23,18 @@ been sent to anyone — this is a checklist for an in-person review.
   - [ ] Demo data only — the public demo shows fake numbers; no real
         balances, accounts, or credentials.
   - [ ] Read-only sync by design: SnapTrade connection is read-only,
-        no trading; the sync skeleton's auth is deliberately not
-        implemented, so no network call can leave the laptop yet.
+        no trading; auth is implemented from the SnapTrade docs
+        (HMAC-SHA256 request signature), and `npm run sync` only runs
+        with DEMO_MODE=false and keys in `.env.local`.
   - [ ] Gitleaks config + pre-commit hook; GitHub Secret Scanning +
         Push Protection to be turned on when the repo is created.
   - [ ] AI guardrails: informational only, no buy/sell advice, no
         account numbers or personal identifiers sent to the Claude
         API; Ask refuses trading instructions and advice requests
         (verified by `tests/ai.test.ts` and `docs/ai-eval.md`).
-- [ ] **Known gaps, stated plainly** — no GitHub repo, no Supabase
-      project, no SnapTrade link, no Vercel deploy, no Figma
+- [ ] **Known gaps, stated plainly** — GitHub repo and Supabase
+      project done 2 Dec (migration + seed applied and verified);
+      no SnapTrade link yet (in progress), no Vercel deploy, no Figma
       sketches, Lighthouse never run, live Claude API never tested
       (no key exists). See README "Still needs the user".
 

@@ -187,8 +187,11 @@ See `docs/PRD.md` for the original brief and success criteria.
   (`accounts`, `holdings_snapshots`, `transactions`, `benchmarks`,
   `fx_rates`) with primary/foreign keys, unique constraints and indexes.
   Row types in `lib/schema.ts` mirror it, so the seed and sync scripts
-  fail to compile if they drift from the migration. The migration is a
-  file only — it has not been applied anywhere yet.
+  fail to compile if they drift from the migration. Applied 2 Dec
+  to the Supabase project tfsa-pulse and verified (accounts 1,
+  holdings 4, transactions 5, benchmarks 6, fx_rates 1).
+  `holdings_snapshots.shares` is nullable — demo rows carry
+  value/weight, not share counts.
 - **Seed** — `npm run seed` prints INSERT statements for the fake demo
   portfolio (from `lib/demo-data.ts`) and checks the invariants first:
   holdings sum to $18,420.55, weights sum to 100, contributions sum to
@@ -196,13 +199,13 @@ See `docs/PRD.md` for the original brief and success criteria.
   from the monthly XEQT returns. `npm run seed -- --write seed-demo.sql`
   writes them to a file instead. Demo data only, and it refuses to run
   when `DEMO_MODE=false`.
-- **SnapTrade sync (skeleton)** — `lib/snaptrade.ts` +
+- **SnapTrade sync** — `lib/snaptrade.ts` +
   `scripts/sync-snaptrade.ts`: config from env vars, client setup, fetch
-  holdings/transactions, map to schema rows, upsert. The request
-  signature (SnapTrade auth) is deliberately not implemented yet, so no
-  network call can leave the laptop; `npm run sync` validates the config,
-  prints the plan, and stops at the auth wall. Real sync needs the
-  Supabase client plugged into the `SyncDb` interface.
+  holdings/transactions, map to schema rows, upsert. Auth is implemented
+  from the SnapTrade docs (HMAC-SHA256 request signature, plus
+  `registerUser` and the Connection Portal login); `npm run sync` runs
+  the real sync once DEMO_MODE=false and the env vars are set. Real sync
+  still needs the Supabase client plugged into the `SyncDb` interface.
 - **Env loading for scripts** — `lib/env.ts`: loads `.env.local` for
   plain `node scripts/*.ts` (Next.js only loads it inside `next dev` /
   `next build`). Values are never logged, only variable names.
@@ -405,8 +408,8 @@ What was delegated to Claude Code across Days 1–7:
   Tailwind 4 app skeleton, Overview page on demo data, PRD, security
   rules in `CLAUDE.md`.
 - **Day 2 — data layer:** the 5-table Postgres schema + migration,
-  the seed script with invariant checks, and the SnapTrade sync
-  skeleton (auth deliberately not implemented).
+  the seed script with invariant checks, and the SnapTrade sync client
+  (request-signature auth implemented from the SnapTrade docs).
 - **Day 3 — performance engine:** `lib/performance.ts` (TWR,
   benchmarks, FX, dividends, room, weights) with unit tests against
   hand-checked numbers.

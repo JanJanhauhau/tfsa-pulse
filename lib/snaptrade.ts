@@ -1,21 +1,37 @@
-// SnapTrade sync — SKELETON (Day 2).
-// This file is the shape of the sync job: config from env vars, client
-// setup, fetch holdings/transactions, map them to the schema rows, upsert.
-// It does NOT connect to anything yet:
+// SnapTrade sync — read-only brokerage sync (Wealthsimple TFSA).
 //
-//   - The request signature (SnapTrade auth) is NOT implemented —
-//     buildAuthHeaders() throws until it is filled in from the SnapTrade
-//     docs (https://docs.snaptrade.com). No request can leave the laptop
-//     before then, so no real connection is possible from this code.
-//   - Upserts need a database client. The sync takes a minimal `SyncDb`
-//     interface so the real Supabase client plugs in later (Day 6 / when
-//     the Supabase project exists) without changing this file's logic.
+// Auth is implemented from the official SnapTrade docs
+// (https://docs.snaptrade.com/docs/request-signatures and
+// https://docs.snaptrade.com/docs/commercial-api-key):
+//
+//   - Every request carries `clientId` and a Unix `timestamp` (seconds) in
+//     the query string, plus a `Signature` header.
+//   - The signature is HMAC-SHA256 over a canonical JSON payload with
+//     exactly three fields — `content` (the JSON body, or null when there
+//     is no body), `path` (the request path exactly as sent, without the
+//     query string), `query` (the raw query string exactly as sent,
+//     without the leading `?`) — keys sorted alphabetically at every
+//     level, no whitespace, UTF-8; the digest is Base64-encoded and the
+//     HMAC key is the `consumerKey`.
+//   - User-scoped calls also pass `userId` and `userSecret` as query
+//     parameters (docs example: POST /symbols?...&userId=...&userSecret=...).
+//   - Paths are the canonical root paths for a new direct integration
+//     (`/snapTrade/registerUser`, `/accounts`, ...). `/api/v1` is the
+//     legacy prefix the docs keep for existing integrations — if the API
+//     ever rejects a root path, prefix the paths in this file with
+//     `/api/v1` (and sign the prefixed path); never sign one path form
+//     and send the other.
+//
+// Upserts need a database client. The sync takes a minimal `SyncDb`
+// interface so the real Supabase client plugs in later without changing
+// this file's logic.
 //
 // Security (see CLAUDE.md): credentials come from env vars only, are never
 // logged, and never appear in code, tests or fixtures. Your Wealthsimple
 // password never touches this code — you sign in once on SnapTrade's own
 // connection screen, and SnapTrade hands back a userId/userSecret pair.
 
+import { createHmac } from "node:crypto";
 import { requireEnv, optionalEnv } from "./env.ts";
 import type {
   HoldingSnapshotRow,
@@ -30,8 +46,10 @@ import type {
 export type SnapTradeConfig = {
   clientId: string;
   consumerKey: string;
-  userId: string;
-  userSecret: string;
+  /** Null until a SnapTrade user is registered (see registerUser). */
+  userId: string | null;
+  /** Null until a SnapTrade user is registered; generated once. */
+  userSecret: string | null;
   apiUrl: string;
 };
 
@@ -39,16 +57,59 @@ export function loadSnapTradeConfig(): SnapTradeConfig {
   return {
     clientId: requireEnv("SNAPRADE_CLIENT_ID"),
     consumerKey: requireEnv("SNAPRADE_CONSUMER_KEY"),
-    userId: requireEnv("SNAPRADE_USER_ID"),
-    userSecret: requireEnv("SNAPRADE_USER_SECRET"),
+    userId: optionalEnv("SNAPRADE_USER_ID", "") || null,
+    userSecret: optionalEnv("SNAPRADE_USER_SECRET", "") || null,
     apiUrl: optionalEnv("SNAPRADE_API_URL", "https://api.snaptrade.com"),
   };
 }
 
 // ---------------------------------------------------------------------------
+// Request signing — pure functions, per the SnapTrade docs.
+// ---------------------------------------------------------------------------
+
+/**
+ * Serialize a value to canonical JSON: object keys sorted alphabetically
+ * at every level, no whitespace. Arrays keep their order. This is the
+ * exact serialization the SnapTrade signature is computed over
+ * (docs: "Sort object keys alphabetically at every level. Remove
+ * unnecessary whitespace. Encode the resulting string as UTF-8.").
+ */
+export function canonicalJson(value: unknown): string {
+  return JSON.stringify(canonicalize(value));
+}
+
+function canonicalize(value: unknown): unknown {
+  if (value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map(canonicalize);
+  const out: Record<string, unknown> = {};
+  const record = value as Record<string, unknown>;
+  for (const key of Object.keys(record).sort()) {
+    out[key] = canonicalize(record[key]);
+  }
+  return out;
+}
+
+/**
+ * The SnapTrade request signature: HMAC-SHA256 (key = consumerKey) over
+ * the canonical JSON of `{ content, path, query }`, Base64-encoded.
+ * `content` is the parsed JSON request body, or null when the request
+ * has no body. `path` excludes the query string; `query` is the raw
+ * query string exactly as sent, excluding the leading `?`.
+ */
+export function computeSignature(
+  consumerKey: string,
+  content: unknown,
+  path: string,
+  query: string,
+): string {
+  const payload = canonicalJson({ content, path, query });
+  return createHmac("sha256", consumerKey)
+    .update(payload, "utf8")
+    .digest("base64");
+}
+
+// ---------------------------------------------------------------------------
 // Minimal SnapTrade API shapes (subset of the fields we use).
-// Endpoint paths are the SnapTrade v1 paths — verify them against
-// https://docs.snaptrade.com when wiring the client up.
 // ---------------------------------------------------------------------------
 
 export type SnapTradeAccount = {
@@ -80,50 +141,126 @@ export type SnapTradeTransaction = {
   description?: string;
 };
 
+/** What POST /snapTrade/registerUser returns; userSecret is generated once. */
+export type SnapTradeUserCredentials = {
+  userId: string;
+  userSecret: string;
+};
+
+/** What POST /snapTrade/login returns: the Connection Portal URL. */
+export type SnapTradeLoginResponse = {
+  redirectURI: string;
+};
+
+/**
+ * Optional Connection Portal options, sent as the POST /snapTrade/login
+ * body (SnapTradeLoginUserRequestBody). Omit them entirely for the plain
+ * portal; the body is then empty and the signature's content is null.
+ * `connectionType` is "read" by default on SnapTrade's side; pass
+ * "trade" only if the partner key has trading enabled.
+ */
+export type SnapTradeLoginOptions = {
+  /** Brokerage slug (e.g. "WEALTHSIMPLE") to jump straight to it. */
+  broker?: string;
+  /** Redirect back to the partner site right after connecting. */
+  immediateRedirect?: boolean;
+  /** URL to send the user to after they connect. */
+  customRedirect?: string;
+  /** Authorization id of a broken connection to reconnect. */
+  reconnect?: string;
+  /** "read" (default) or "trade". */
+  connectionType?: "read" | "trade";
+};
+
 // ---------------------------------------------------------------------------
-// Client — skeleton. request() cannot run until auth is implemented.
+// Client.
 // ---------------------------------------------------------------------------
 
-export class SnapTradeNotWiredError extends Error {}
+export type SnapTradeClientOptions = {
+  /** Unix timestamp in seconds; defaults to the current time. Tests pin it. */
+  now?: () => number;
+};
 
 export class SnapTradeClient {
   private config: SnapTradeConfig;
+  private now: () => number;
 
-  constructor(config: SnapTradeConfig) {
+  constructor(config: SnapTradeConfig, options: SnapTradeClientOptions = {}) {
     this.config = config;
+    this.now = options.now ?? (() => Math.floor(Date.now() / 1000));
+  }
+
+  /** The user pair is required for every user-scoped call. */
+  private requireUser(): SnapTradeUserCredentials {
+    const { userId, userSecret } = this.config;
+    if (!userId) {
+      throw new Error(
+        "Missing env var SNAPRADE_USER_ID — register a SnapTrade user " +
+          "first (registerUser) and put the returned userId in .env.local.",
+      );
+    }
+    if (!userSecret) {
+      throw new Error(
+        "Missing env var SNAPRADE_USER_SECRET — it is generated once by " +
+          "registerUser; put the returned userSecret in .env.local.",
+      );
+    }
+    return { userId, userSecret };
   }
 
   /**
-   * SnapTrade authenticates with `clientId`, `timestamp` and `Signature`
-   * headers; the signature is an HMAC over the request, keyed by the
-   * consumer key. The exact canonical string is defined by SnapTrade —
-   * implement it from https://docs.snaptrade.com, do not guess it.
-   * Until this returns real headers, no request is sent.
+   * Build the query string for a request: clientId + Unix timestamp,
+   * plus userId/userSecret for user-scoped calls. The returned string is
+   * used verbatim in the URL and in the signature — never re-sorted or
+   * re-encoded afterwards (docs: "Do not sort, decode, re-encode, or
+   * otherwise modify query parameters before signing.").
+   */
+  private buildQuery(userScoped: boolean): string {
+    const params = new URLSearchParams({
+      clientId: this.config.clientId,
+      timestamp: String(this.now()),
+    });
+    if (userScoped) {
+      const user = this.requireUser();
+      params.set("userId", user.userId);
+      params.set("userSecret", user.userSecret);
+    }
+    return params.toString();
+  }
+
+  /**
+   * The `Signature` header for a request: HMAC-SHA256 over the canonical
+   * JSON of `{ content, path, query }`, keyed by the consumer key.
+   * `content` is the parsed JSON body, or null for a bodyless request
+   * (GETs, and POSTs with no body — including an empty `{}` body).
    */
   private buildAuthHeaders(
-    _method: string,
-    _path: string,
-    _body: string,
+    path: string,
+    query: string,
+    content: unknown,
   ): Record<string, string> {
-    void this.config;
-    throw new SnapTradeNotWiredError(
-      "SnapTrade auth is not implemented yet (Day 2 skeleton). " +
-        "Fill in buildAuthHeaders() from the SnapTrade docs, then the " +
-        "client below can send requests. No network call has been made.",
-    );
+    return {
+      Signature: computeSignature(this.config.consumerKey, content, path, query),
+    };
   }
 
   private async request<T>(
     method: string,
     path: string,
-    body?: unknown,
+    options: { body?: unknown; userScoped?: boolean } = {},
   ): Promise<T> {
-    const payload = body === undefined ? "" : JSON.stringify(body);
-    const headers = this.buildAuthHeaders(method, path, payload);
-    const res = await fetch(`${this.config.apiUrl}${path}`, {
+    const query = this.buildQuery(options.userScoped ?? false);
+    const hasBody = options.body !== undefined;
+    const payload = hasBody ? JSON.stringify(options.body) : "";
+    const headers = this.buildAuthHeaders(
+      path,
+      query,
+      hasBody ? options.body : null,
+    );
+    const res = await fetch(`${this.config.apiUrl}${path}?${query}`, {
       method,
       headers: { "Content-Type": "application/json", ...headers },
-      body: body === undefined ? undefined : payload,
+      body: hasBody ? payload : undefined,
     });
     if (!res.ok) {
       throw new Error(`SnapTrade ${method} ${path} failed: ${res.status}`);
@@ -131,33 +268,60 @@ export class SnapTradeClient {
     return (await res.json()) as T;
   }
 
-  /** GET /api/v1/accounts — all brokerage accounts linked to this user. */
-  async listAccounts(): Promise<SnapTradeAccount[]> {
-    const query = new URLSearchParams({
-      userId: this.config.userId,
-      userSecret: this.config.userSecret,
+  /**
+   * POST /snapTrade/registerUser — register one SnapTrade user under this
+   * client id. `userId` is chosen by the app: any string, unique and
+   * immutable for the user (docs recommend NOT using an email address).
+   * The returned userSecret is generated once — store both values in
+   * .env.local (SNAPRADE_USER_ID / SNAPRADE_USER_SECRET) right away.
+   */
+  async registerUser(userId: string): Promise<SnapTradeUserCredentials> {
+    return this.request<SnapTradeUserCredentials>("POST", "/snapTrade/registerUser", {
+      body: { userId },
     });
-    return this.request<SnapTradeAccount[]>(
-      "GET",
-      `/api/v1/accounts?${query.toString()}`,
-    );
   }
 
-  /** GET /api/v1/accounts/{id}/positions — current holdings. */
+  /**
+   * POST /snapTrade/login — generate the Connection Portal redirect URI
+   * for the registered user. userId/userSecret go in the query string
+   * (current SDKs); the optional portal options go in the body. The
+   * returned URL expires after 5 minutes — open it in a browser right
+   * away and connect the brokerage there.
+   */
+  async getLoginRedirectUri(
+    options: SnapTradeLoginOptions = {},
+  ): Promise<SnapTradeLoginResponse> {
+    const hasOptions = Object.keys(options).length > 0;
+    return this.request<SnapTradeLoginResponse>("POST", "/snapTrade/login", {
+      body: hasOptions ? options : undefined,
+      userScoped: true,
+    });
+  }
+
+  /** GET /accounts — all brokerage accounts linked to this user. */
+  async listAccounts(): Promise<SnapTradeAccount[]> {
+    return this.request<SnapTradeAccount[]>("GET", "/accounts", {
+      userScoped: true,
+    });
+  }
+
+  /** GET /accounts/{id}/positions — current holdings. */
   async getPositions(accountId: string): Promise<SnapTradePosition[]> {
     return this.request<SnapTradePosition[]>(
       "GET",
-      `/api/v1/accounts/${encodeURIComponent(accountId)}/positions`,
+      `/accounts/${encodeURIComponent(accountId)}/positions`,
+      { userScoped: true },
     );
   }
 
-  /** GET /api/v1/accounts/{id}/transactions — buys, sells, dividends, fees. */
+  /** GET /accounts/{id}/transactions — buys, sells, dividends, fees. */
   async getTransactions(
     accountId: string,
   ): Promise<SnapTradeTransaction[]> {
     return this.request<SnapTradeTransaction[]>(
       "GET",
-      `/api/v1/accounts/${encodeURIComponent(accountId)}/transactions`,
+      `/accounts/${encodeURIComponent(accountId)}/transactions`,
+      { userScoped: true },
     );
   }
 }
@@ -239,9 +403,9 @@ function round2(n: number): number {
 }
 
 // ---------------------------------------------------------------------------
-// Sync orchestration — real logic, blocked only by the unwired client.
-// The database is injected as a minimal interface so the Supabase client
-// plugs in later without changing this file.
+// Sync orchestration — real logic. The database is injected as a minimal
+// interface so the Supabase client plugs in later without changing this
+// file's logic.
 // ---------------------------------------------------------------------------
 
 export type SyncDb = {
