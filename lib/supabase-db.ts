@@ -84,6 +84,13 @@ export function createSupabaseSyncDb(client: SupabaseClient): SyncDb {
  * snaptrade_account_id) and return its Postgres id (uuid). Holdings and
  * transactions reference accounts(id), not the SnapTrade id, so the sync
  * resolves this first and passes the uuid to syncAccount.
+ *
+ * Field mapping from the /accounts/all ConnectionAccount shape:
+ * nickname is `display_name` (what the user or institution calls the
+ * account) falling back to the masked number. `provider` is the literal
+ * "wealthsimple": ConnectionAccount carries no human-readable
+ * institution name (only an `institution_id` UUID), and this sync is
+ * Wealthsimple-only by design.
  */
 export async function ensureAccount(
   client: SupabaseClient,
@@ -94,8 +101,9 @@ export async function ensureAccount(
     .upsert(
       {
         snaptrade_account_id: account.id,
-        provider: account.institution_name ?? "wealthsimple",
-        nickname: account.name ?? account.number ?? "TFSA",
+        provider: "wealthsimple",
+        nickname:
+          account.display_name ?? account.masked_account_number ?? "TFSA",
         currency: "CAD",
         contribution_room_total: null,
         is_demo: false,

@@ -92,12 +92,21 @@ async function main(): Promise<void> {
   console.error("");
 
   const accounts = await client.listAccounts();
+  if (accounts.length === 0) {
+    console.error(
+      "No investment accounts found for this Personal key. Check " +
+        "the Wealthsimple link in the SnapTrade Dashboard, then run " +
+        "the sync again.",
+    );
+    return;
+  }
   for (const account of accounts) {
     // Holdings/transactions reference accounts(id), not the SnapTrade id.
     const accountUuid = await ensureAccount(supabase, account);
     const result = await syncAccount(
       client,
       db,
+      account.id,
       accountUuid,
       snapshotDate,
       usdToCad,

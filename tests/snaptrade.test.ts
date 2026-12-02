@@ -23,6 +23,12 @@
 //   - No userId/userSecret appears in any query string or body for any
 //     personal-mode call (login, listAccounts, getPositions,
 //     getTransactions).
+//   - Endpoints are the current ones, not the deprecated ones that 410
+//     for customers signed up after Dec 1, 2026: GET /accounts/all
+//     (unwraps `results`, keeps investment accounts only), GET
+//     /accounts/{id}/positions/all (unwraps `results`), GET
+//     /accounts/{id}/transactions (unwraps `data`). The old paths
+//     /accounts and /accounts/{id}/positions are never called.
 
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -31,6 +37,7 @@ import {
   canonicalJson,
   computeSignature,
   SnapTradeClient,
+  syncAccount,
   type SnapTradeConfig,
 } from "../lib/snaptrade.ts";
 
@@ -256,22 +263,42 @@ test("getLoginRedirectUri with options sends them as the signed body, still no u
   }
 });
 
-test("listAccounts GETs /accounts with clientId + timestamp only", async () => {
-  const mock = mockFetch([{ id: "acc-1", name: "TFSA" }]);
+test("listAccounts GETs /accounts/all, unwraps results, keeps investment accounts only", async () => {
+  const mock = mockFetch({
+    results: [
+      {
+        kind: "investment",
+        id: "acc-1",
+        display_name: "TFSA",
+        masked_account_number: "****1234",
+        connection_id: "conn-1",
+      },
+      { kind: "deposit", id: "acc-2", display_name: "Chequing" },
+      { kind: "mortgage", id: "acc-3", display_name: "Mortgage" },
+    ],
+  });
   try {
     const accounts = await client().listAccounts();
-    assert.deepEqual(accounts, [{ id: "acc-1", name: "TFSA" }]);
+    assert.deepEqual(accounts, [
+      {
+        kind: "investment",
+        id: "acc-1",
+        display_name: "TFSA",
+        masked_account_number: "****1234",
+        connection_id: "conn-1",
+      },
+    ]);
 
     const call = mock.calls[0];
     assert.equal(call.init.method, "GET");
     const url = new URL(call.url);
-    assert.equal(url.pathname, "/accounts");
+    assert.equal(url.pathname, "/accounts/all");
     assertNoUserPair(call);
     assert.equal(call.init.body, undefined);
 
     const expected = oracleSignature(
       CONSUMER_KEY,
-      `{"content":null,"path":"/accounts","query":"${PERSONAL_QUERY}"}`,
+      `{"content":null,"path":"/accounts/all","query":"${PERSONAL_QUERY}"}`,
     );
     assert.equal(signatureOf(call), expected);
   } finally {
@@ -279,24 +306,118 @@ test("listAccounts GETs /accounts with clientId + timestamp only", async () => {
   }
 });
 
-test("getPositions and getTransactions use the account path, no user pair", async () => {
-  const mock = mockFetch([]);
+test("listAccounts throws when results is missing instead of syncing nothing", async () => {
+  const mock = mockFetch({ results: null });
   try {
-    await client().getPositions("TFSA-1");
-    await client().getTransactions("TFSA-1");
-    assert.equal(mock.calls.length, 2);
-    assert.equal(
-      new URL(mock.calls[0].url).pathname,
-      "/accounts/TFSA-1/positions",
+    await assert.rejects(
+      () => client().listAccounts(),
+      /GET \/accounts\/all returned no `results` array/,
     );
+  } finally {
+    mock.restore();
+  }
+});
+
+test("getPositions GETs /positions/all and unwraps results", async () => {
+  const mock = mockFetch({
+    results: [
+      {
+        instrument: { kind: "etf", symbol: "XEQT" },
+        units: 10,
+        price: 30,
+        currency: "CAD",
+      },
+    ],
+  });
+  try {
+    const positions = await client().getPositions("TFSA-1");
+    assert.equal(positions.length, 1);
+    assert.equal(positions[0].instrument?.symbol, "XEQT");
+
+    const call = mock.calls[0];
+    assert.equal(call.init.method, "GET");
     assert.equal(
-      new URL(mock.calls[1].url).pathname,
+      new URL(call.url).pathname,
+      "/accounts/TFSA-1/positions/all",
+    );
+    assertNoUserPair(call);
+  } finally {
+    mock.restore();
+  }
+});
+
+test("getPositions throws when results is missing instead of reporting an empty account", async () => {
+  const mock = mockFetch({});
+  try {
+    await assert.rejects(
+      () => client().getPositions("TFSA-1"),
+      /positions\/all returned no `results` array/,
+    );
+  } finally {
+    mock.restore();
+  }
+});
+
+test("getTransactions GETs /transactions and unwraps data", async () => {
+  const mock = mockFetch({
+    data: [
+      {
+        transaction_id: "tx-1",
+        type: "DIVIDEND",
+        date: "2026-03-31T12:00:00Z",
+        amount: 156.2,
+        priced_in: { kind: "currency", code: "CAD" },
+      },
+    ],
+    pagination: { total: 1 },
+  });
+  try {
+    const txs = await client().getTransactions("TFSA-1");
+    assert.equal(txs.length, 1);
+    assert.equal(txs[0].transaction_id, "tx-1");
+
+    const call = mock.calls[0];
+    assert.equal(call.init.method, "GET");
+    assert.equal(
+      new URL(call.url).pathname,
       "/accounts/TFSA-1/transactions",
     );
-    for (const call of mock.calls) {
-      assert.equal(call.init.method, "GET");
-      assertNoUserPair(call);
-    }
+    assertNoUserPair(call);
+  } finally {
+    mock.restore();
+  }
+});
+
+test("getTransactions throws when data is missing instead of syncing nothing", async () => {
+  const mock = mockFetch({ data: null });
+  try {
+    await assert.rejects(
+      () => client().getTransactions("TFSA-1"),
+      /transactions returned no `data` array/,
+    );
+  } finally {
+    mock.restore();
+  }
+});
+
+test("the deprecated bare paths are never called", async () => {
+  const mock = mockFetch({ results: [], data: [] });
+  try {
+    await client().listAccounts();
+    await client().getPositions("TFSA-1");
+    await client().getTransactions("TFSA-1");
+    const paths = mock.calls.map((c) => new URL(c.url).pathname);
+    assert.deepEqual(paths, [
+      "/accounts/all",
+      "/accounts/TFSA-1/positions/all",
+      "/accounts/TFSA-1/transactions",
+    ]);
+    // In particular: no bare /accounts, no bare /positions.
+    assert.equal(paths.includes("/accounts"), false);
+    assert.equal(
+      paths.some((p) => p.endsWith("/positions")),
+      false,
+    );
   } finally {
     mock.restore();
   }
@@ -304,8 +425,15 @@ test("getPositions and getTransactions use the account path, no user pair", asyn
 
 test("no personal-mode call sends userId or userSecret anywhere", async () => {
   // One sweep over every endpoint the client exposes: query string and
-  // body of each captured request must be free of the user pair.
-  const mock = mockFetch({ redirectURI: "https://example.invalid/portal" });
+  // body of each captured request must be free of the user pair. The
+  // shared mock body carries every key each endpoint unwraps
+  // (redirectURI for login, results for accounts/positions, data for
+  // transactions) so no method throws on shape.
+  const mock = mockFetch({
+    redirectURI: "https://example.invalid/portal",
+    results: [],
+    data: [],
+  });
   try {
     await client().getLoginRedirectUri({ broker: "WEALTHSIMPLE" });
     await client().listAccounts();
@@ -325,10 +453,83 @@ test("a non-OK response throws with the status and makes no further calls", asyn
   try {
     await assert.rejects(
       () => client().listAccounts(),
-      /SnapTrade GET \/accounts failed: 401/,
+      /SnapTrade GET \/accounts\/all failed: 401/,
     );
     assert.equal(mock.calls.length, 1);
   } finally {
     mock.restore();
   }
+});
+
+test("syncAccount uses the SnapTrade id for API calls and the Postgres uuid in rows", async () => {
+  // Route by pathname: positions/all returns {results}, transactions
+  // returns {data}. The fake client stands in for SnapTradeClient.
+  const calls: string[] = [];
+  const fakeClient = {
+    async getPositions(accountId: string) {
+      calls.push(`positions:${accountId}`);
+      return [
+        {
+          instrument: { kind: "etf", symbol: "XEQT", description: "ETF" },
+          units: 10,
+          price: 30,
+          currency: "CAD",
+        },
+        // Cash and option positions are dropped by the mapper.
+        { instrument: { kind: "stock", symbol: "CASH" }, cash_equivalent: true, units: 50, price: 1, currency: "CAD" },
+        {
+          instrument: { kind: "option", symbol: "AAPL 240119C00150000" },
+          units: 1,
+          price: 5,
+          currency: "USD",
+        },
+      ];
+    },
+    async getTransactions(accountId: string) {
+      calls.push(`transactions:${accountId}`);
+      return [
+        {
+          transaction_id: "tx-9",
+          type: "BUY",
+          date: "2026-11-02T15:30:00Z",
+          amount: -300,
+          priced_in: { kind: "currency", code: "CAD" },
+          instrument: { kind: "etf", symbol: "XEQT" },
+          units: 10,
+        },
+      ];
+    },
+  };
+  const upserts: { table: string; rows: unknown[] }[] = [];
+  const fakeDb = {
+    async upsert(table: string, rows: unknown[]) {
+      upserts.push({ table, rows });
+    },
+  };
+
+  const result = await syncAccount(
+    fakeClient as unknown as SnapTradeClient,
+    fakeDb,
+    "snap-acct-1",
+    "uuid-abc",
+    "2026-12-02",
+    1.426,
+  );
+
+  // The SnapTrade id (not the Postgres uuid) went into the API calls.
+  assert.deepEqual(calls, ["positions:snap-acct-1", "transactions:snap-acct-1"]);
+  // Only the ETF holding survived; cash and option were dropped.
+  assert.equal(result.holdings, 1);
+  assert.equal(result.transactions, 1);
+  const holdings = upserts.find((u) => u.table === "holdings_snapshots")!
+    .rows as Record<string, unknown>[];
+  assert.equal(holdings.length, 1);
+  assert.equal(holdings[0].account_id, "uuid-abc");
+  assert.equal(holdings[0].symbol, "XEQT");
+  assert.equal(holdings[0].value, 300);
+  const txs = upserts.find((u) => u.table === "transactions")!
+    .rows as Record<string, unknown>[];
+  assert.equal(txs.length, 1);
+  assert.equal(txs[0].account_id, "uuid-abc");
+  assert.equal(txs[0].snaptrade_transaction_id, "tx-9");
 });

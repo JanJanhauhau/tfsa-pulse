@@ -13,8 +13,8 @@ been sent to anyone — this is a checklist for an in-person review.
       Ask (`/ask`) on demo data. Suggested script:
       `docs/loom-script.md` (~60 seconds). The amber DEMO DATA
       banner is visible on every page.
-- [ ] **Test suite passing** — `npm test`: 103 tests (26 AI + 13 auth
-      + 43 performance + 11 SnapTrade + 10 Supabase DB),
+- [ ] **Test suite passing** — `npm test`: 112 tests (26 AI + 13 auth
+      + 46 performance + 17 SnapTrade + 10 Supabase DB),
       plus `npm run build` and `npm run typecheck` green. Every
       performance formula is unit tested against hand-checked numbers.
 - [ ] **Security posture**

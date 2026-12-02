@@ -31,11 +31,48 @@
 //     without the leading `?`) — keys sorted alphabetically at every
 //     level, no whitespace, UTF-8; the digest is Base64-encoded and the
 //     HMAC key is the `consumerKey`.
-//   - Paths are the canonical root paths for a new direct integration
-//     (`/accounts`, ...). `/api/v1` is the legacy prefix the docs keep
-//     for existing integrations — if the API ever rejects a root path,
-//     prefix the paths in this file with `/api/v1` (and sign the
-//     prefixed path); never sign one path form and send the other.
+//   - Paths are the canonical root paths for a new direct integration.
+//     `/api/v1` is the legacy prefix the docs keep for existing
+//     integrations — if the API ever rejects a root path, prefix the
+//     paths in this file with `/api/v1` (and sign the prefixed path);
+//     never sign one path form and send the other.
+//
+// Endpoints (all verified against the docs — see each method):
+//   - GET /accounts/all — "List all user accounts". The old GET /accounts
+//     is deprecated and returns HTTP 410 Gone for all customers that sign
+//     up after December 1, 2026 (the user signed up Dec 2, 2026 — the
+//     first real sync failed exactly this way). The response is an object
+//     with a `results` list of ConnectionAccount entries, each carrying a
+//     `kind` discriminator (investment, deposit, line_of_credit, annuity,
+//     mortgage). Only `kind: "investment"` accounts are synced; the
+//     user's TFSA is an investment account. Note the shape change vs the
+//     old endpoint: entries have `display_name` and
+//     `masked_account_number`, NOT `name` / `number` / `institution_name`
+//     (there is only an `institution_id` UUID).
+//   - GET /accounts/{id}/positions/all — "List all account positions".
+//     The old GET /accounts/{id}/positions is 410 for post-cutoff
+//     customers too (live-verified by a third-party PR against the real
+//     API). Response is `{ results: [...] }` of AccountPosition entries.
+//     Each position carries an `instrument` union (discriminated by
+//     `instrument.kind`) — there is NO top-level `symbol`,
+//     `description`, or `market_value` any more. Symbol/description come
+//     from `instrument.symbol` / `instrument.description`, and value is
+//     computed as units × price. `/positions/all` also returns options,
+//     futures, CFDs and cash positions, which the old endpoint never did
+//     — those are filtered out in toHoldingSnapshotRow (see below).
+//   - GET /accounts/{id}/transactions — "List account transactions".
+//     This endpoint is real and current: it replaces the deprecated
+//     /accounts/{id}/activities endpoint. Response is a page object with
+//     a `data` list (NOT `results`) of Activity entries, most recent
+//     first, plus `pagination`. Activity fields differ from the old
+//     UniversalActivity shape: `transaction_id` (not `id`), a single
+//     `date` (not `trade_date` / `settlement_date`), `instrument.symbol`
+//     (not a top-level `symbol`), and currency comes from
+//     `priced_in.code` (not a top-level `currency`).
+//
+// The 410 (not a 401) on the first real sync is evidence the `Signature`
+// header is accepted for the Personal key: the request got far enough
+// for SnapTrade to apply the per-customer deprecation rule.
 //
 // Open question (first real call settles it): a third-party README
 // claims personal mode uses `PersonalSignature` / `PartnerSignature`
@@ -129,35 +166,99 @@ export function computeSignature(
 
 // ---------------------------------------------------------------------------
 // Minimal SnapTrade API shapes (subset of the fields we use).
+// All shapes below are the CURRENT ones, verified against the official
+// docs (see the header comment for citations). JSON wire names are
+// snake_case, matching the API responses.
 // ---------------------------------------------------------------------------
 
+/**
+ * One entry of GET /accounts/all `results` — a ConnectionAccount.
+ * (docs: snaptrade-sdks C# model ConnectionAccount — "Use `kind` to
+ * determine which schema is present. `investment`, `deposit`,
+ * `line_of_credit`, `annuity`, and `mortgage` are implemented today.")
+ * There is no `institution_name` on this shape — only `institution_id`.
+ */
 export type SnapTradeAccount = {
+  kind: string;
   id: string;
-  name?: string;
-  number?: string;
-  institution_name?: string;
+  connection_id?: string;
+  display_name?: string;
+  masked_account_number?: string;
+  institution_id?: string;
+  raw_type?: string;
+  cash_or_margin?: string;
 };
 
-export type SnapTradePosition = {
-  symbol: string;
-  description?: string;
-  units?: number;
-  price?: number;
-  market_value?: number;
-  currency?: string;
+/** GET /accounts/all response: an object with a `results` list. */
+export type SnapTradeAccountListResponse = {
+  results: SnapTradeAccount[];
 };
 
-export type SnapTradeTransaction = {
+/**
+ * Instrument metadata for a V2 position (docs: C# model Instrument).
+ * `kind` discriminates the schema: stock, preferred_stock, adr, etf,
+ * mutualfund, cef, crypto, bond, other are securities; option, future,
+ * future_option, cfd are derivatives. `exchange` is a plain MIC string.
+ */
+export type SnapTradeInstrument = {
+  kind: string;
   id?: string;
-  trade_date?: string;
-  settlement_date?: string;
-  type?: string;
-  symbol?: string;
-  units?: number;
-  price?: number;
-  amount?: number;
-  currency?: string;
+  symbol: string;
+  raw_symbol?: string;
   description?: string;
+  currency?: string;
+  exchange?: string;
+};
+
+/**
+ * One entry of GET /accounts/{id}/positions/all `results` — an
+ * AccountPosition (docs: C# model AccountPosition). There is no
+ * top-level symbol, description, or market_value: the symbol lives in
+ * `instrument.symbol` and value is units × price.
+ */
+export type SnapTradePosition = {
+  instrument?: SnapTradeInstrument | null;
+  units?: number | null;
+  price?: number | null;
+  cost_basis?: number | null;
+  currency?: string;
+  cash_equivalent?: boolean;
+};
+
+/** GET /accounts/{id}/positions/all response: `{ results: [...] }`. */
+export type SnapTradePositionsResponse = {
+  results: SnapTradePosition[];
+};
+
+/**
+ * One entry of GET /accounts/{id}/transactions `data` — an Activity
+ * (docs: C# model Activity). Field names differ from the old
+ * UniversalActivity shape: `transaction_id` (not `id`), a single `date`
+ * (not `trade_date` / `settlement_date`), `instrument.symbol`, and
+ * currency from `priced_in.code`.
+ */
+export type SnapTradeTransaction = {
+  transaction_id?: string;
+  type?: string;
+  date?: string;
+  description?: string;
+  instrument?: SnapTradeInstrument | null;
+  priced_in?: { kind?: string; code?: string } | null;
+  amount?: number;
+  price?: number | null;
+  units?: number;
+  fee?: number;
+  fx_rate?: number | null;
+};
+
+/**
+ * GET /accounts/{id}/transactions response: a page object. Note the
+ * list lives under `data`, NOT `results`. Only the first page (default
+ * max 1000 transactions) is synced — far more than this account holds.
+ */
+export type SnapTradeTransactionsResponse = {
+  data: SnapTradeTransaction[];
+  pagination?: unknown;
 };
 
 /** What POST /snapTrade/login returns: the Connection Portal URL. */
@@ -278,27 +379,71 @@ export class SnapTradeClient {
     });
   }
 
-  /** GET /accounts — all brokerage accounts linked to this Personal key. */
+  /**
+   * GET /accounts/all — all accounts linked to this Personal key.
+   * (docs: "List all user accounts" — the replacement for deprecated
+   * GET /accounts, which 410s for customers signed up after Dec 1,
+   * 2026.) Returns only `kind: "investment"` accounts: deposit, line
+   * of credit, annuity and mortgage accounts are not holdings accounts
+   * and the sync has nothing to do with them. Throws if `results` is
+   * missing or not an array, so a schema change fails loudly instead of
+   * syncing nothing.
+   */
   async listAccounts(): Promise<SnapTradeAccount[]> {
-    return this.request<SnapTradeAccount[]>("GET", "/accounts");
-  }
-
-  /** GET /accounts/{id}/positions — current holdings. */
-  async getPositions(accountId: string): Promise<SnapTradePosition[]> {
-    return this.request<SnapTradePosition[]>(
+    const body = await this.request<SnapTradeAccountListResponse>(
       "GET",
-      `/accounts/${encodeURIComponent(accountId)}/positions`,
+      "/accounts/all",
     );
+    if (!body || !Array.isArray(body.results)) {
+      throw new Error(
+        "SnapTrade GET /accounts/all returned no `results` array — " +
+          "the response shape may have changed.",
+      );
+    }
+    return body.results.filter((a) => a.kind === "investment");
   }
 
-  /** GET /accounts/{id}/transactions — buys, sells, dividends, fees. */
+  /**
+   * GET /accounts/{id}/positions/all — current holdings.
+   * (docs: "List all account positions" — the replacement for deprecated
+   * GET /accounts/{id}/positions, 410 for post-cutoff customers.)
+   * Throws if `results` is missing or not an array.
+   */
+  async getPositions(accountId: string): Promise<SnapTradePosition[]> {
+    const body = await this.request<SnapTradePositionsResponse>(
+      "GET",
+      `/accounts/${encodeURIComponent(accountId)}/positions/all`,
+    );
+    if (!body || !Array.isArray(body.results)) {
+      throw new Error(
+        `SnapTrade GET /accounts/${accountId}/positions/all returned ` +
+          "no `results` array — the response shape may have changed.",
+      );
+    }
+    return body.results;
+  }
+
+  /**
+   * GET /accounts/{id}/transactions — buys, sells, dividends, fees.
+   * (docs: "List account transactions" — the current endpoint, replacing
+   * deprecated GET /accounts/{id}/activities. The list lives under
+   * `data`, most recent first.) Throws if `data` is missing or not an
+   * array.
+   */
   async getTransactions(
     accountId: string,
   ): Promise<SnapTradeTransaction[]> {
-    return this.request<SnapTradeTransaction[]>(
+    const body = await this.request<SnapTradeTransactionsResponse>(
       "GET",
       `/accounts/${encodeURIComponent(accountId)}/transactions`,
     );
+    if (!body || !Array.isArray(body.data)) {
+      throw new Error(
+        `SnapTrade GET /accounts/${accountId}/transactions returned ` +
+          "no `data` array — the response shape may have changed.",
+      );
+    }
+    return body.data;
   }
 }
 
@@ -308,19 +453,48 @@ export class SnapTradeClient {
 // engine; the mapping itself has no maths beyond currency conversion.
 // ---------------------------------------------------------------------------
 
+/**
+ * Instrument kinds `/positions/all` returns that the holdings pipeline
+ * cannot model: derivatives carry OCC-style symbols and per-contract
+ * units, and cash positions are cash, not holdings. A denylist (not an
+ * allowlist) so equity-like kinds SnapTrade adds later are not silently
+ * dropped. (Same reasoning as the live-verified third-party fix.)
+ */
+const UNSUPPORTED_INSTRUMENT_KINDS = new Set([
+  "option",
+  "future",
+  "future_option",
+  "cfd",
+  "cash",
+]);
+
+/**
+ * Map one /positions/all entry to a holdings snapshot row. Returns null
+ * for entries that are not mappable security holdings — a missing
+ * instrument/symbol, a cash-equivalent (cash) position, or a derivative
+ * — and syncAccount drops those. Value is units × price: the new
+ * AccountPosition shape carries no market_value field.
+ */
 export function toHoldingSnapshotRow(
   position: SnapTradePosition,
   accountId: string,
   snapshotDate: string,
   usdToCad: number,
-): HoldingSnapshotRow {
-  const currency = position.currency ?? "CAD";
-  const value = position.market_value ?? 0;
+): HoldingSnapshotRow | null {
+  const instrument = position.instrument;
+  if (!instrument || !instrument.symbol) return null;
+  if (position.cash_equivalent === true) return null;
+  if (UNSUPPORTED_INSTRUMENT_KINDS.has(instrument.kind)) return null;
+  const currency =
+    position.currency ?? instrument.currency ?? "CAD";
+  const units = position.units ?? 0;
+  const price = position.price ?? 0;
+  const value = round2(units * price);
   return {
     account_id: accountId,
     snapshot_date: snapshotDate,
-    symbol: position.symbol,
-    name: position.description ?? null,
+    symbol: instrument.symbol,
+    name: instrument.description ?? null,
     shares: position.units ?? null,
     price: position.price ?? null,
     value,
@@ -337,14 +511,17 @@ export function toTransactionRow(
   accountId: string,
   usdToCad: number,
 ): TransactionRow {
-  const currency = tx.currency ?? "CAD";
+  // Currency is the ISO-4217 code of what the amount is priced in
+  // (`priced_in.code`); a security-priced transaction has no code, so
+  // CAD is the fallback, matching the old mapping's default.
+  const currency = tx.priced_in?.code ?? "CAD";
   const amount = tx.amount ?? 0;
   return {
     account_id: accountId,
-    snaptrade_transaction_id: tx.id ?? null,
-    occurred_at: tx.trade_date ?? tx.settlement_date ?? "",
+    snaptrade_transaction_id: tx.transaction_id ?? null,
+    occurred_at: tx.date ?? "",
     type: mapTransactionType(tx.type),
-    symbol: tx.symbol ?? null,
+    symbol: tx.instrument?.symbol ?? null,
     shares: tx.units ?? null,
     amount,
     currency,
@@ -357,8 +534,12 @@ export function toTransactionRow(
 function mapTransactionType(raw: string | undefined): TransactionType {
   switch ((raw ?? "").toUpperCase()) {
     case "BUY":
+    case "BUY_TO_OPEN":
+    case "BUY_TO_CLOSE":
       return "BUY";
     case "SELL":
+    case "SELL_TO_OPEN":
+    case "SELL_TO_CLOSE":
       return "SELL";
     case "DIVIDEND":
       return "DIVIDEND";
@@ -391,18 +572,30 @@ export type SyncDb = {
 export async function syncAccount(
   client: SnapTradeClient,
   db: SyncDb,
-  accountId: string,
+  snaptradeAccountId: string,
+  postgresAccountId: string,
   snapshotDate: string,
   usdToCad: number,
 ): Promise<{ holdings: number; transactions: number }> {
-  const positions = await client.getPositions(accountId);
-  const transactions = await client.getTransactions(accountId);
+  // The two ids are different things and must not be conflated:
+  // SnapTrade's account id goes in the API URLs, the Postgres uuid goes
+  // in the rows. (An earlier version passed the Postgres uuid to both
+  // and would have 404'd on the positions call.)
+  const positions = await client.getPositions(snaptradeAccountId);
+  const transactions = await client.getTransactions(snaptradeAccountId);
 
-  const holdingRows = positions.map((p) =>
-    toHoldingSnapshotRow(p, accountId, snapshotDate, usdToCad),
-  );
+  const holdingRows: HoldingSnapshotRow[] = [];
+  for (const p of positions) {
+    const row = toHoldingSnapshotRow(
+      p,
+      postgresAccountId,
+      snapshotDate,
+      usdToCad,
+    );
+    if (row !== null) holdingRows.push(row);
+  }
   const transactionRows = transactions.map((t) =>
-    toTransactionRow(t, accountId, usdToCad),
+    toTransactionRow(t, postgresAccountId, usdToCad),
   );
 
   await db.upsert("holdings_snapshots", holdingRows);

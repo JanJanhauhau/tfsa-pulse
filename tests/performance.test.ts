@@ -384,41 +384,102 @@ test("computeWeights: throws on an empty list or a zero total", () => {
 // ---------------------------------------------------------------------------
 
 test("toHoldingSnapshotRow: CAD position passes value through, weight null", () => {
+  // Value is units x price — the /positions/all shape carries no
+  // market_value. 100 x 30 = 3000.
   const row = toHoldingSnapshotRow(
-    { symbol: "XEQT", description: "iShares Core Equity ETF", units: 100, price: 30, market_value: 3000, currency: "CAD" },
+    { instrument: { kind: "etf", symbol: "XEQT", description: "iShares Core Equity ETF" }, units: 100, price: 30, currency: "CAD" },
     "acct-1",
     "2026-12-01",
     1.426,
   );
-  assert.strictEqual(row.value, 3000);
-  assert.strictEqual(row.value_cad, 3000);
-  assert.strictEqual(row.currency, "CAD");
-  assert.strictEqual(row.weight, null);
-  assert.strictEqual(row.change_1y, null);
+  assert.notEqual(row, null);
+  assert.strictEqual(row!.value, 3000);
+  assert.strictEqual(row!.value_cad, 3000);
+  assert.strictEqual(row!.currency, "CAD");
+  assert.strictEqual(row!.weight, null);
+  assert.strictEqual(row!.change_1y, null);
 });
 
 test("toHoldingSnapshotRow: USD position converts at the demo rate 1.426", () => {
-  // 100 USD x 1.426 = 142.60 CAD
+  // 10 units x 10 USD = 100 USD; 100 USD x 1.426 = 142.60 CAD
   const row = toHoldingSnapshotRow(
-    { symbol: "NVDA", market_value: 100, currency: "USD" },
+    { instrument: { kind: "stock", symbol: "NVDA" }, units: 10, price: 10, currency: "USD" },
     "acct-1",
     "2026-12-01",
     1.426,
   );
-  assert.strictEqual(row.value, 100);
-  assert.strictEqual(row.value_cad, 142.6);
+  assert.notEqual(row, null);
+  assert.strictEqual(row!.value, 100);
+  assert.strictEqual(row!.value_cad, 142.6);
+});
+
+test("toHoldingSnapshotRow: fractional units x price rounds to cents", () => {
+  // 8.3326 x 152.5 = 1270.7215 -> 1270.72
+  const row = toHoldingSnapshotRow(
+    { instrument: { kind: "stock", symbol: "NVDA" }, units: 8.3326, price: 152.5, currency: "USD" },
+    "acct-1",
+    "2026-12-01",
+    1.426,
+  );
+  assert.notEqual(row, null);
+  assert.strictEqual(row!.value, 1270.72);
 });
 
 test("toHoldingSnapshotRow: missing currency defaults to CAD, missing value to 0", () => {
-  const row = toHoldingSnapshotRow({ symbol: "MSFT" }, "acct-1", "2026-12-01", 1.426);
-  assert.strictEqual(row.currency, "CAD");
-  assert.strictEqual(row.value, 0);
-  assert.strictEqual(row.value_cad, 0);
+  const row = toHoldingSnapshotRow(
+    { instrument: { kind: "stock", symbol: "MSFT" } },
+    "acct-1",
+    "2026-12-01",
+    1.426,
+  );
+  assert.notEqual(row, null);
+  assert.strictEqual(row!.currency, "CAD");
+  assert.strictEqual(row!.value, 0);
+  assert.strictEqual(row!.value_cad, 0);
+});
+
+test("toHoldingSnapshotRow: drops cash-equivalent, derivative and instrument-less positions", () => {
+  assert.strictEqual(
+    toHoldingSnapshotRow(
+      { instrument: { kind: "stock", symbol: "CASH" }, cash_equivalent: true, units: 50, price: 1, currency: "CAD" },
+      "acct-1",
+      "2026-12-01",
+      1.426,
+    ),
+    null,
+  );
+  assert.strictEqual(
+    toHoldingSnapshotRow(
+      { instrument: { kind: "option", symbol: "AAPL 240119C00150000" }, units: 1, price: 5, currency: "USD" },
+      "acct-1",
+      "2026-12-01",
+      1.426,
+    ),
+    null,
+  );
+  assert.strictEqual(
+    toHoldingSnapshotRow(
+      { instrument: { kind: "future", symbol: "ESZ6" }, units: 1, price: 6000, currency: "USD" },
+      "acct-1",
+      "2026-12-01",
+      1.426,
+    ),
+    null,
+  );
+  assert.strictEqual(
+    toHoldingSnapshotRow(
+      { units: 10, price: 30, currency: "CAD" },
+      "acct-1",
+      "2026-12-01",
+      1.426,
+    ),
+    null,
+  );
 });
 
 test("toTransactionRow: CAD dividend passes through with type DIVIDEND", () => {
   const row = toTransactionRow(
-    { id: "tx-1", trade_date: "2026-03-31T12:00:00Z", type: "DIVIDEND", amount: 156.2, currency: "CAD" },
+    { transaction_id: "tx-1", date: "2026-03-31T12:00:00Z", type: "DIVIDEND", amount: 156.2, priced_in: { kind: "currency", code: "CAD" } },
     "acct-1",
     1.426,
   );
@@ -426,12 +487,13 @@ test("toTransactionRow: CAD dividend passes through with type DIVIDEND", () => {
   assert.strictEqual(row.amount, 156.2);
   assert.strictEqual(row.amount_cad, 156.2);
   assert.strictEqual(row.snaptrade_transaction_id, "tx-1");
+  assert.strictEqual(row.occurred_at, "2026-03-31T12:00:00Z");
 });
 
 test("toTransactionRow: USD amount converts at 1.426", () => {
   // 100 USD x 1.426 = 142.60 CAD
   const row = toTransactionRow(
-    { type: "SELL", amount: 100, currency: "USD" },
+    { type: "SELL", amount: 100, priced_in: { kind: "currency", code: "USD" } },
     "acct-1",
     1.426,
   );
@@ -439,7 +501,26 @@ test("toTransactionRow: USD amount converts at 1.426", () => {
   assert.strictEqual(row.amount_cad, 142.6);
 });
 
-test("toTransactionRow: type mapping covers DEPOSIT, lowercase and unknown types", () => {
+test("toTransactionRow: symbol comes from instrument, currency from priced_in code", () => {
+  const row = toTransactionRow(
+    {
+      transaction_id: "tx-2",
+      type: "BUY",
+      date: "2026-11-02T15:30:00Z",
+      amount: -300,
+      priced_in: { kind: "currency", code: "CAD" },
+      instrument: { kind: "etf", symbol: "XEQT" },
+      units: 10,
+    },
+    "acct-1",
+    1.426,
+  );
+  assert.strictEqual(row.symbol, "XEQT");
+  assert.strictEqual(row.shares, 10);
+  assert.strictEqual(row.currency, "CAD");
+});
+
+test("toTransactionRow: type mapping covers DEPOSIT, lowercase, option opens and unknown types", () => {
   assert.strictEqual(
     toTransactionRow({ type: "DEPOSIT" }, "acct-1", 1.426).type,
     "CONTRIBUTION",
@@ -447,6 +528,14 @@ test("toTransactionRow: type mapping covers DEPOSIT, lowercase and unknown types
   assert.strictEqual(
     toTransactionRow({ type: "buy" }, "acct-1", 1.426).type,
     "BUY",
+  );
+  assert.strictEqual(
+    toTransactionRow({ type: "BUY_TO_OPEN" }, "acct-1", 1.426).type,
+    "BUY",
+  );
+  assert.strictEqual(
+    toTransactionRow({ type: "SELL_TO_CLOSE" }, "acct-1", 1.426).type,
+    "SELL",
   );
   assert.strictEqual(
     toTransactionRow({ type: "SOMETHING_ELSE" }, "acct-1", 1.426).type,

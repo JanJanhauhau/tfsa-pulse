@@ -186,6 +186,17 @@ npm install
 > but with a Personal key that call fails with 400: POST
 > /snapTrade/registerUser is commercial-only. Do not re-add it.
 
+> Endpoint versions: SnapTrade retired the old account endpoints for
+> customers who sign up after Dec 1, 2026 — they return HTTP 410 Gone.
+> This project uses the replacements: GET `/accounts/all` (response is
+> `{ results: [...] }`, investment accounts only), GET
+> `/accounts/{id}/positions/all` (also `{ results: [...] }`; value is
+> units × price, since positions carry no `market_value`), and GET
+> `/accounts/{id}/transactions` (response is `{ data: [...] }`).
+> The first real sync hit the 410 on GET `/accounts`; the 410 (not a
+> 401) also showed the `Signature` header is accepted for the Personal
+> key.
+
 ## Decisions and trade-offs
 
 - **SnapTrade over unofficial Wealthsimple libraries** (e.g. `ws-api`):

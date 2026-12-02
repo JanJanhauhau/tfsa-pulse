@@ -72,9 +72,10 @@ function asSupabaseClient(fake: unknown): SupabaseClient {
 const OK: FakeResponse = { data: null, error: null };
 
 const ACCOUNT: SnapTradeAccount = {
+  kind: "investment",
   id: "snap-acct-1",
-  name: "TFSA",
-  institution_name: "Wealthsimple",
+  display_name: "TFSA",
+  masked_account_number: "****1234",
 };
 
 // --- createSupabaseSyncDb --------------------------------------------------
@@ -128,7 +129,7 @@ test("ensureAccount upserts the accounts row and returns its id", async () => {
   assert.equal(fake.calls[0].onConflict, "snaptrade_account_id");
   const row = fake.calls[0].rows as Record<string, unknown>;
   assert.equal(row.snaptrade_account_id, "snap-acct-1");
-  assert.equal(row.provider, "Wealthsimple");
+  assert.equal(row.provider, "wealthsimple");
   assert.equal(row.nickname, "TFSA");
   assert.equal(row.currency, "CAD");
   assert.equal(row.contribution_room_total, null);
@@ -137,7 +138,10 @@ test("ensureAccount upserts the accounts row and returns its id", async () => {
 
 test("ensureAccount defaults provider to wealthsimple and nickname to TFSA", async () => {
   const fake = makeFakeClient({ data: { id: "uuid-abc" }, error: null });
-  await ensureAccount(asSupabaseClient(fake), { id: "snap-acct-2" });
+  await ensureAccount(asSupabaseClient(fake), {
+    kind: "investment",
+    id: "snap-acct-2",
+  });
   const row = fake.calls[0].rows as Record<string, unknown>;
   assert.equal(row.provider, "wealthsimple");
   assert.equal(row.nickname, "TFSA");
