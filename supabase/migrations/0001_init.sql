@@ -54,7 +54,8 @@ create table holdings_snapshots (
   snapshot_date date not null,
   symbol text not null,
   name text,
-  shares numeric(18, 6) not null,
+  -- Null when the holding is recorded by value/weight only (demo rows).
+  shares numeric(18, 6),
   -- Per-share price in the holding's own currency; null when unknown.
   price numeric(18, 6),
   value numeric(14, 2) not null,
