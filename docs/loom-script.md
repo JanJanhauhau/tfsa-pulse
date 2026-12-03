@@ -44,9 +44,8 @@ Ask and show the cited answer.)*
   screen. If `.env.local` is open anywhere, close it first.
 - One take is fine; a stumble is fine. Do not re-record to chase
   perfection.
-- Repo/demo links go in the Loom description as placeholders until
-  they exist:
-  - Repo: `<GitHub repo URL — create first, see README "Still needs
-    the user">`
-  - Live demo: `<Vercel URL — deploy first, see README "Still needs
-    the user">`
+- Repo/demo links go in the Loom description:
+  - Repo: https://github.com/JanJanhauhau/tfsa-pulse
+  - Live demo: https://tfsa-pulse-53wou9ubf-jan-hau.vercel.app
+    (demo data only — note: Vercel Authentication is still on, so turn
+    it off in the Vercel dashboard before sharing the link publicly.)

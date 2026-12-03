@@ -90,7 +90,7 @@ async function DemoHome() {
 
         <header className="mt-6">
           <h1 className="text-3xl font-bold tracking-tight">TFSA Pulse</h1>
-          <p className="mt-1 text-zinc-600 dark:text-zinc-400">
+          <p className="mt-1 text-zinc-600 dark:text-zinc-500">
             See how your TFSA is really doing, vs. the market and your
             contribution room.
           </p>
@@ -109,7 +109,7 @@ async function DemoHome() {
             <p className="text-sm text-zinc-500">
               Return (1y, time-weighted)
             </p>
-            <p className="mt-1 text-2xl font-bold text-emerald-600">
+            <p className="mt-1 text-2xl font-bold text-emerald-700">
               +{p.timeWeightedReturn1y}%
             </p>
             <p className="text-sm text-zinc-500">
@@ -128,9 +128,9 @@ async function DemoHome() {
         {/* Return vs XEQT — 6-month TWR, computed from the monthly series */}
         <section className="mt-6 rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
           <h2 className="text-lg font-semibold">Return vs XEQT — monthly</h2>
-          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-500">
             6-month time-weighted return:{" "}
-            <span className="font-semibold text-emerald-600">
+            <span className="font-semibold text-emerald-700">
               +{fmtPct(comparison6m.portfolio)}
             </span>{" "}
             vs XEQT{" "}
@@ -159,8 +159,8 @@ async function DemoHome() {
             ))}
           </div>
           <p className="mt-2 text-xs text-zinc-500">
-            <span className="text-emerald-600">■</span> Your TFSA ·{" "}
-            <span className="text-zinc-400">■</span> XEQT
+            <span className="text-emerald-700">■</span> Your TFSA ·{" "}
+            <span className="text-zinc-500">■</span> XEQT
           </p>
         </section>
 
@@ -203,7 +203,7 @@ async function DemoHome() {
             ))}
           </ul>
           <p className="mt-3 text-sm">
-            <a href="/holdings" className="font-medium text-emerald-600 hover:underline">
+            <a href="/holdings" className="font-medium text-emerald-700 hover:underline">
               View all holdings →
             </a>
           </p>
@@ -225,13 +225,13 @@ async function DemoHome() {
             {insight.text}
           </p>
           <p className="mt-3 text-sm">
-            <a href="/ask" className="font-medium text-emerald-600 hover:underline">
+            <a href="/ask" className="font-medium text-emerald-700 hover:underline">
               Ask my portfolio →
             </a>
           </p>
         </section>
 
-        <footer className="mt-8 text-center text-xs text-zinc-400">
+        <footer className="mt-8 text-center text-xs text-zinc-500">
           TFSA Pulse · Demo mode · Built against a
           client-style brief (fictional client) at Wytech Consulting Inc.
         </footer>
@@ -285,7 +285,7 @@ async function LiveHome() {
     <LiveShell asOf={portfolio.asOf}>
       <header className="mt-6">
         <h1 className="text-3xl font-bold tracking-tight">TFSA Pulse</h1>
-        <p className="mt-1 text-zinc-600 dark:text-zinc-400">
+        <p className="mt-1 text-zinc-600 dark:text-zinc-500">
           See how your TFSA is really doing, vs. the market and your
           contribution room.
         </p>
@@ -368,7 +368,7 @@ async function LiveHome() {
           ))}
         </ul>
         <p className="mt-3 text-sm">
-          <a href="/holdings" className="font-medium text-emerald-600 hover:underline">
+          <a href="/holdings" className="font-medium text-emerald-700 hover:underline">
             View all holdings →
           </a>
         </p>
@@ -377,7 +377,7 @@ async function LiveHome() {
       {/* AI Insights — omitted in live mode (see the comment above) */}
       <section className="mt-6 rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
         <h2 className="text-lg font-semibold">AI Insights</h2>
-        <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+        <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-500">
           AI insight needs an Anthropic API key — add ANTHROPIC_API_KEY to
           .env.local. Until then, this page shows your numbers without the
           AI summary.
@@ -405,7 +405,7 @@ function LiveShell({
         </p>
         <Nav current="/" />
         {children}
-        <footer className="mt-8 text-center text-xs text-zinc-400">
+        <footer className="mt-8 text-center text-xs text-zinc-500">
           TFSA Pulse · Live data — local only
         </footer>
       </main>

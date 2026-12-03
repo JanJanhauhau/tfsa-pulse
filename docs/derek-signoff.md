@@ -31,17 +31,29 @@ been sent to anyone — this is a checklist for an in-person review.
         no trading; auth is implemented from the SnapTrade docs
         (HMAC-SHA256 request signature), and `npm run sync` only runs
         with DEMO_MODE=false and keys in `.env.local`.
-  - [ ] Gitleaks config + pre-commit hook; GitHub Secret Scanning +
-        Push Protection to be turned on when the repo is created.
+  - [ ] Gitleaks config + pre-commit hook (`.githooks/pre-commit`; enable
+        with `git config core.hooksPath .githooks` after installing
+        gitleaks); GitHub Secret Scanning + Push Protection still to be
+        turned on in repo settings (a user step).
   - [ ] AI guardrails: informational only, no buy/sell advice, no
         account numbers or personal identifiers sent to the Claude
         API; Ask refuses trading instructions and advice requests
         (verified by `tests/ai.test.ts` and `docs/ai-eval.md`).
 - [ ] **Known gaps, stated plainly** — GitHub repo and Supabase
       project done 2 Dec (migration + seed applied and verified);
-      no SnapTrade link yet (in progress), no Vercel deploy, no Figma
-      sketches, Lighthouse never run, live Claude API never tested
-      (no key exists). See README "Still needs the user".
+      Wealthsimple linked on SnapTrade and the first live sync run
+      Dec 2; Vercel deploy live in demo mode (note: Vercel
+      Authentication is still on, so the demo link is not public yet —
+      Jan needs to turn it off); security lockdown done Dec 2 (RLS +
+      SELECT-only anon policy, sync on the service-role key, verified
+      end-to-end); Lighthouse run Dec 2 (desktop 98–99 performance,
+      100 accessibility; mobile 80–82 — see `docs/lighthouse.md`);
+      screenshots/GIF captured; Figma sketches drafted as images in
+      `docs/figma/` (not Figma files yet). Still open: live Claude API
+      never tested (no key exists); the Ask page still serves demo
+      numbers in live mode (a documented known limitation — do not
+      use Ask live); no testers recruited yet; no Loom recorded;
+      nothing posted. See README "Still needs the user".
 
 ## Sign-off
 

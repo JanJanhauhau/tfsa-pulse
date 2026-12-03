@@ -74,7 +74,7 @@ async function DemoHoldingsPage({
     <HoldingsShell>
       <header className="mt-6">
         <h1 className="text-3xl font-bold tracking-tight">Holdings</h1>
-        <p className="mt-1 text-zinc-600 dark:text-zinc-400">
+        <p className="mt-1 text-zinc-600 dark:text-zinc-500">
           {holdings.length} holdings · {fmtCad(totalValue)} total · as of{" "}
           {p.asOf}
         </p>
@@ -119,7 +119,7 @@ async function DemoHoldingsPage({
                       {fmtCad(h.value)}
                     </td>
                     <td className="px-4 py-3 text-right">{h.weight}%</td>
-                    <td className="px-4 py-3 text-right text-emerald-600">
+                    <td className="px-4 py-3 text-right text-emerald-700">
                       +{h.change1y}%
                     </td>
                   </tr>
@@ -150,7 +150,7 @@ async function DemoHoldingsPage({
                 <p className="text-sm text-zinc-500">{h.name}</p>
                 <p className="mt-1 text-sm text-zinc-500">
                   {h.weight}% of portfolio ·{" "}
-                  <span className="text-emerald-600">+{h.change1y}% (1y)</span>
+                  <span className="text-emerald-700">+{h.change1y}% (1y)</span>
                 </p>
               </article>
             ))}
@@ -167,11 +167,11 @@ async function DemoHoldingsPage({
       {/* Demo-only state simulations — clearly labelled, demo mode only */}
       <p className="mt-6 text-xs text-zinc-500">
         Demo only — preview this page&apos;s states:{" "}
-        <Link href="/holdings?demo=empty" className="text-emerald-600 hover:underline">
+        <Link href="/holdings?demo=empty" className="text-emerald-700 underline">
           empty state
         </Link>{" "}
         ·{" "}
-        <Link href="/holdings?demo=error" className="text-emerald-600 hover:underline">
+        <Link href="/holdings?demo=error" className="text-emerald-700 underline">
           error state
         </Link>
       </p>
@@ -203,7 +203,7 @@ function HoldingsShell({
         )}
         <Nav current="/holdings" />
         {children}
-        <footer className="mt-8 text-center text-xs text-zinc-400">
+        <footer className="mt-8 text-center text-xs text-zinc-500">
           {live
             ? "TFSA Pulse · Live data — local only"
             : "TFSA Pulse · Day 4 dashboard UI · Demo mode · Built against a client-style brief (fictional client) at Wytech Consulting Inc."}
@@ -250,7 +250,7 @@ async function LiveHoldingsPage() {
     <HoldingsShell live>
       <header className="mt-6">
         <h1 className="text-3xl font-bold tracking-tight">Holdings</h1>
-        <p className="mt-1 text-zinc-600 dark:text-zinc-400">
+        <p className="mt-1 text-zinc-600 dark:text-zinc-500">
           {holdings.length} holdings · {fmtCad(totalValue)} total · as of{" "}
           {portfolio.asOf}
         </p>

@@ -6,6 +6,17 @@ Built during an internship at Wytech Consulting Inc., against a client-style
 brief (fictional client: Harbourline Wealth Partners — see `docs/PRD.md`).
 Recruiters value a realistic brief; invented client claims are not made.
 
+**Live demo (fake data only):** https://tfsa-pulse-53wou9ubf-jan-hau.vercel.app
+— the public site runs `DEMO_MODE=true` and never shows real money.
+**Repo:** https://github.com/JanJanhauhau/tfsa-pulse
+
+> Note (Dec 2, 2026): the Vercel URL is currently behind Vercel
+> Authentication (SSO) — visitors without a Vercel login get redirected
+> to a sign-in page. Turn it off in the Vercel dashboard (project
+> Settings → Deployment Protection → disable Vercel Authentication) to
+> make the demo truly public, then re-run Lighthouse against the live
+> URL (see `docs/lighthouse.md`).
+
 ## The problem
 
 Harbourline's planners spend about 45 minutes per client rebuilding TFSA
@@ -44,6 +55,8 @@ SnapTrade / market APIs
 
 Data flows one way. The dashboard and AI layer never talk to a brokerage
 directly.
+
+![TFSA Pulse architecture](docs/architecture.png)
 
 ```mermaid
 flowchart TB
@@ -425,7 +438,9 @@ See `docs/PRD.md` for the original brief and success criteria.
   ubuntu-latest, Node 22 (LTS at the time; local dev uses Node 24.22.1),
   `npm ci`, `npm run typecheck`, `npm run build`, `npm test`, plus a
   gitleaks scan (official `gitleaks/gitleaks-action@v2`). Minimal —
-  no deploy step yet, because there is no repo or Vercel project.
+  no deploy step (Vercel auto-deploys from the repo). The file exists in
+  the repo; it was added through the GitHub website because the GitHub
+  App cannot write workflow files.
 - **Gitleaks** — `.gitleaks.toml` extends the default rule set with
   no custom allowlist entries (nothing sensitive is allowlisted).
   Pre-commit hook at `.githooks/pre-commit` runs
@@ -452,12 +467,17 @@ See `docs/PRD.md` for the original brief and success criteria.
   when Supabase is unreachable. Tests in `tests/auth.test.ts` cover
   the disabled behaviour in demo mode, with missing env vars, and
   the unreachable-Supabase path.
-- **Lighthouse — not run.** No Chrome/Chromium binary exists in this
-  environment (checked: no `chromium` / `google-chrome` / `firefox`
-  binary, and `npx lighthouse` is not installed — downloading it
-  would also pull a browser). No scores are claimed and none were
-  faked. The real 90+ check needs the deployed Vercel URL, which
-  does not exist yet — run it there on Day 7 or at deploy time.
+- **Lighthouse — run Dec 2, 2026** (see `docs/lighthouse.md`). Against the
+  local production build (the Vercel URL is behind Vercel Authentication
+  for now — see the note at the top). **Desktop: 98–99 performance, 100
+  accessibility, 100 best practices, 100 SEO on all three pages. Mobile:
+  80–82 performance, 100 / 100 / 100** — the mobile gap is entirely Total
+  Blocking Time from framework JavaScript under Lighthouse's 4× CPU
+  throttle; LCP is 0.7–1.0 s and CLS is 0. Fixes made from the findings:
+  emerald-600 → emerald-700 text (colour contrast 90–95 → 100),
+  always-underlined demo links, the unused Geist_Mono font removed, and
+  `experimental.inlineCss: true` (LCP 2.7–2.9 s → 0.7–1.0 s).
+  Re-run against the live URL once Vercel Authentication is off.
 - **Tester checklist** — `docs/tester-checklist.md`: one page for the
   3 testers (flows to try on the demo, what to report, known
   limitations). Nobody has been recruited yet.
@@ -470,13 +490,20 @@ See `docs/PRD.md` for the original brief and success criteria.
   $312.40; room $12,500 of $95,000, hand-entered; 128 tests), plus the
   mermaid architecture diagram above and the "Still needs the user"
   list below. No demo-data values or library code changed.
-- **Screenshots / GIF — not captured.** No browser or screenshot tool
-  exists in this environment (checked: no `chromium` /
-  `google-chrome` / `firefox` binary, no Playwright or Puppeteer; a
-  browser was not downloaded just for this). Nothing was faked.
-  `docs/showcase/README.md` lists exactly which shots to take once
-  the site is deployed or on a machine with a browser (Overview,
-  Holdings, Ask with a question answered, demo banner visible).
+- **Screenshots / GIF — captured Dec 2, 2026** (`docs/showcase/`).
+  Playwright against the local production build in demo mode:
+  `overview.png`, `holdings.png`, `ask-answered.png` (cites 9.4% vs 7.1%,
+  +2.3 pts, ending "Informational only — not financial advice."),
+  `ask-refusal.png` (the "should I buy NVDA?" guardrail), `ask-demo.gif`
+  (10-second Ask flow), and `holdings-390px.png` (stacked cards, no
+  horizontal scrolling — overflow checked programmatically at 390px on
+  all three pages). DEMO DATA banner visible in every shot. Re-capture
+  against the live URL once it is public.
+- **Figma sketches — drafts done Dec 2, 2026** (`docs/figma/`):
+  `overview.png`, `holdings.png`, `ask.png` — clean wireframe-style
+  sketches matching the built UI, with the real demo numbers. These are
+  image drafts for Jan to place in Figma, not Figma files — the three
+  pages were never sketched in Figma itself.
 - **Loom script** — `docs/loom-script.md`: a ~55-second script
   (~154 words) covering the problem, the demo walkthrough, the AI
   insight + guardrails, and what was learned. No video was recorded.
@@ -537,25 +564,34 @@ What the model got wrong, or had to be fixed:
 
 ## Still needs the user
 
-Nothing below has been done — each item needs the user (or Derek):
+Done since Day 7 was written: GitHub repo created
+(`JanJanhauhau/tfsa-pulse`); Supabase project created, migration + seed
+applied and verified; Wealthsimple linked on SnapTrade and the first live
+sync run (Dec 2, 2026); Vercel deploy live (demo mode); security lockdown
+done — RLS on with a SELECT-only anon policy, sync writes with the
+service-role key (`SUPABASE_SERVICE_ROLE_KEY`, never deployed), verified
+end-to-end Dec 2; Lighthouse run; screenshots/GIF captured; Figma
+sketches drafted.
 
-- [ ] Create the `tfsa-pulse` repo on GitHub; turn on Secret Scanning
-      + Push Protection in repo settings; install gitleaks and run
-      `git config core.hooksPath .githooks`.
-- [ ] Create the Supabase project and apply
-      `supabase/migrations/0001_init.sql`; then
-      `npm install @supabase/supabase-js` to switch the auth
-      scaffolding on.
-- [ ] Link Wealthsimple on SnapTrade's own connection screen and fill
-      in `.env.local` (SnapTrade keys, market data key, Claude API
-      key). Never commit this file.
-- [ ] Deploy to Vercel (production keys in Vercel Environment
-      Variables only).
-- [ ] Run Lighthouse against the deployed URL and confirm 90+;
-      capture the screenshots/GIF listed in
-      `docs/showcase/README.md`.
-- [ ] Figma sketches of the three pages (Overview, Holdings, Ask).
-- [ ] Recruit the 3 testers and hand them `docs/tester-checklist.md`.
+Still open — each item needs the user (or Derek):
+
+- [ ] Turn off Vercel Authentication on the deployed project (Vercel
+      dashboard → project Settings → Deployment Protection), so the demo
+      link is actually public; then re-run Lighthouse against the live
+      URL (see `docs/lighthouse.md`) and re-capture the showcase shots
+      against it.
+- [ ] Turn on GitHub Secret Scanning + Push Protection in repo settings;
+      install gitleaks and run `git config core.hooksPath .githooks` on
+      the MacBook (the hook file is `.githooks/pre-commit`).
+- [ ] Recruit the 3 testers and hand them `docs/tester-checklist.md`
+      (outreach note ready in `docs/showcase/ready-to-send.md`).
 - [ ] Record the Loom from `docs/loom-script.md` (60 seconds).
-- [ ] Post the LinkedIn draft from `docs/linkedin-post.md`.
+- [ ] Post the LinkedIn draft from `docs/showcase/ready-to-send.md`.
 - [ ] Derek sign-off — take him `docs/derek-signoff.md`.
+
+Known limitations, stated plainly: live Claude API never tested (no key
+exists); the Ask page still serves demo numbers in live mode (do not use
+Ask live); the demo's hand-entered room ($12,500 left) does not
+reconcile with its $15,000 of demo contributions; mobile Lighthouse
+performance is 80–82 under throttling (desktop 98–99) — see
+`docs/lighthouse.md`.

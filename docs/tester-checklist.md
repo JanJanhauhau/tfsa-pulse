@@ -46,8 +46,10 @@ what broke or confused you (see "What to report").
   real brokerage and there is no login yet.
 - The AI insight and Ask answers are canned demo responses, not live
   Claude output; the "Demo insight — not generated live" label says so.
-- Lighthouse (performance/accessibility scores) has not been run yet —
-  it needs the deployed site, which doesn't exist.
+- Lighthouse was run Dec 2, 2026 (see `docs/lighthouse.md`): desktop
+  98–99 performance, 100 accessibility; mobile 80–82 performance
+  (throttled CPU), 100 accessibility. Re-run against the live URL once
+  Vercel Authentication is off.
 - Contribution room ($12,500) is hand-entered per the PRD and does not
   reconcile with the $15,000 of contributions in the demo history;
   real mode should reconcile from transactions.

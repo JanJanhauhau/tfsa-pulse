@@ -1,14 +1,33 @@
 # Screenshots / GIF — TFSA Pulse showcase
 
-## Status: not captured yet
+## Status: captured Dec 2, 2026
 
-No screenshots or GIF exist for this project yet, and none were faked.
+Captured with Playwright (headless Chromium) against the local production
+build (`npm run build` + `npm run start`, `DEMO_MODE=true`) at
+http://localhost:3000 — the same code and demo data as the Vercel deploy.
+(The Vercel URL is behind Vercel Authentication for now, so the shots
+were taken locally; re-capture against the live URL once it is public.)
 
-Checked on Dec 2, 2026, in the build environment: there is no
-`chromium`, `google-chrome`, or `firefox` binary, and no Playwright or
-Puppeteer installed. A browser was deliberately **not** downloaded just
-for this — the shots belong on the deployed site, where they show the
-real thing.
+Files in this folder:
+
+- `overview.png` — Overview (`/`), 1440px: $18,420.55, 1y return 9.4% vs
+  XEQT 7.1%, dividends $312.40, room $12,500 left of $95,000, the 6-month
+  chart, and the AI Insights section. DEMO DATA banner visible.
+- `holdings.png` — Holdings (`/holdings`), 1440px: the full table with
+  the totals row ($18,420.55 / 100%) and all four holdings
+  (XEQT 40%, NVDA 25%, MSFT 20%, QQC 15%).
+- `ask-answered.png` — Ask (`/ask`) with "how am I doing vs XEQT?"
+  answered: cites 9.4% vs 7.1% (+2.3 pts), 6.54% vs 4.99%, dividends
+  $312.40, ending with "Informational only — not financial advice."
+- `ask-refusal.png` — Ask with "should I buy NVDA?" refused: the
+  guardrail answer, ending with "Informational only — not financial
+  advice."
+- `ask-demo.gif` — Ask flow screen recording, 10 seconds, 720px wide:
+  typing "how am I doing vs XEQT?" and the cited answer appearing.
+- `holdings-390px.png` — Holdings at 390px wide: stacked cards, no
+  horizontal scrolling. (Overflow was also checked programmatically at
+  390px on Overview, Holdings, and Ask — `scrollWidth == innerWidth` on
+  all three.)
 
 ## How to capture them
 

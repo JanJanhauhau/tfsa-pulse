@@ -72,7 +72,7 @@ export default function AskChat() {
             key={i}
             className={
               m.role === "user"
-                ? "ml-8 rounded-xl bg-emerald-600 px-4 py-2 text-sm text-white"
+                ? "ml-8 rounded-xl bg-emerald-700 px-4 py-2 text-sm text-white"
                 : "mr-8 rounded-xl border border-zinc-200 bg-white px-4 py-2 text-sm whitespace-pre-line text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
             }
           >
@@ -121,7 +121,7 @@ export default function AskChat() {
           type="button"
           onClick={() => void send(input)}
           disabled={loading || input.trim() === ""}
-          className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+          className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
         >
           Ask
         </button>

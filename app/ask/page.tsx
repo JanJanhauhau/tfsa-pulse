@@ -17,7 +17,7 @@ export default function AskPage() {
 
         <header className="mt-6">
           <h1 className="text-3xl font-bold tracking-tight">Ask my portfolio</h1>
-          <p className="mt-1 text-zinc-600 dark:text-zinc-400">
+          <p className="mt-1 text-zinc-600 dark:text-zinc-500">
             Plain-language answers from your TFSA numbers — performance,
             holdings, and contribution room.
           </p>
@@ -25,7 +25,7 @@ export default function AskPage() {
 
         <AskChat />
 
-        <footer className="mt-8 text-center text-xs text-zinc-400">
+        <footer className="mt-8 text-center text-xs text-zinc-500">
           TFSA Pulse · Day 5 AI layer · Demo mode · Built against a
           client-style brief (fictional client) at Wytech Consulting Inc.
         </footer>
